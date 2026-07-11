@@ -154,11 +154,36 @@ Outcome {
 }
 ```
 
-**The honesty mechanism.** Some conditions cannot be decided from a base name plus context: `HasExplicitMod`, `AnyEnchantment`, `HasVaalUniqueMod`, `IsVaalUnique`, `Mirrored`, `TwiceCorrupted`, `Identified`, `UnidentifiedItemTier`, `GemLevel`, `DropLevel`.
+**The honesty mechanism.** Condition evaluation is **tri-state**: `true` / `false` / `unknown`. A tool that guesses will confidently report "they show this, you hide it" when it does not know. Fewer confident answers beat plausible-sounding wrong ones. This is the single most important property of the design.
 
-Condition evaluation is therefore **tri-state**: `true` / `false` / `unknown`. A block whose match hinges on `unknown` makes the outcome `uncertain`. Uncertain items are reported in their own bucket and **never folded into the show/hide counts**.
+**But `unknown` must not be contagious — explore both worlds.** A naive engine that gives up the moment a block *might* match is uselessly pessimistic. Measured: with `Class` unknown, the single early rule
 
-Rationale: a tool that guesses will confidently report "they show this, you hide it" when it does not know. Fewer confident answers beat plausible-sounding wrong ones. This is the single most important property of the design.
+```
+Show # $type->questlikeexception
+	Class == "Instance Local Items" "Quest Items"    <- no BaseType
+```
+
+returned `uncertain` for 560 of 1170 items — **including all 272 uniques**, making "what uniques do they show that I hide?" unanswerable.
+
+When a block's match hinges on an `unknown`, there are exactly two possible worlds: it matches, or it does not. Evaluate **both**:
+
+- **World A** — the block matches: apply its actions; if it has `Continue`, keep walking, else it decides.
+- **World B** — the block does not match: continue from the next block.
+
+Then:
+
+| Outcome | Result |
+|---|---|
+| both worlds agree on show/hide | that visibility, **decided** — no guess was made |
+| the worlds disagree | `uncertain`, with the deciding condition recorded |
+
+For a unique item, world A is "the quest rule shows it" and world B is "fall through to the uniques rule, which also shows it." Both say *show*, so it is decidably shown — without ever assuming whether it is a quest item.
+
+This is exhaustive over the possibilities, not a heuristic. `uncertain` now means precisely what it should: **the possible worlds genuinely disagree**, so the answer is not knowable. Where the worlds agree on visibility but differ on *styling*, visibility is reported as decided and the style is flagged as not fully determined.
+
+Branching is bounded: cap the number of `unknown` branch points explored per item (16). Beyond the cap, return `uncertain` — and say so, rather than silently truncating the search.
+
+**Genuinely undecidable conditions** (no context can settle them): `HasExplicitMod`, `UnidentifiedItemTier`, `GemLevel`, `DropLevel`, `IsVaalUnique`, `HasVaalUniqueMod`, `Height`, `Width`, `BaseArmour`, `BaseEvasion`, `BaseEnergyShield`, and `BaseType` against a pattern-item. These produce `unknown` — which the two-world search then resolves wherever the worlds agree.
 
 Operator semantics that must be implemented exactly, not normalised:
 
