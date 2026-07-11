@@ -347,8 +347,9 @@ FC.golden('the full conflicting-evidence family (shields, bucklers, rings, jewel
 // field. `classCandidates` is a SET of possible classes; a Class condition is
 // tri-state over that set (see evaluator.js and itemset.js for the rationale).
 
-const EVAL_CTX = { areaLevel: 80, itemLevel: 80, rarity: 'Rare', quality: 0,
-                    sockets: 0, stackSize: 1, corrupted: false };
+// Full Context shape + endgame-preset defaults, per design doc "3. Context"
+// (commit 4b5baf9). One shared source of truth: FC.DEFAULT_CONTEXT.
+const EVAL_CTX = FC.DEFAULT_CONTEXT;
 
 FC.test('first match without Continue decides visibility', () => {
   const { blocks } = FC.parseFilter(
@@ -415,61 +416,147 @@ FC.test('the Class tri-state over a candidate set: partial overlap is uncertain,
   FC.assertEq(o.visibility, 'uncertain', 'some candidates match, some do not -> unknown, not true or false');
 });
 
-FC.test('FC.UNDECIDABLE is exposed as the produced interface artifact and contains the specified keywords', () => {
+// Amended per design doc commit 4b5baf9 ("boolean item-states are context, not
+// unknowns"): TwiceCorrupted, Mirrored, Identified, AnyEnchantment and
+// WaystoneTier used to be in this list. Marking them undecidable was measured
+// to destroy the tool -- 1117 of 1170 items (95.5%) came back 'uncertain' at
+// the default endgame context, because of a single early rule with no
+// Class/BaseType restriction (0.5/POE2_0_0_5.filter:424-426, `TwiceCorrupted
+// True` + `Rarity Rare`). They are removed from UNDECIDABLE below; the
+// genuinely-undecidable set that remains is the 11 keywords the design doc
+// lists, plus AlwaysShow (kept undecidable -- see evaluator.js's comment on
+// UNDECIDABLE for why, and task-4-report.md for the measured consequence).
+FC.test('FC.UNDECIDABLE is exposed as the produced interface artifact and contains only the genuinely undecidable keywords', () => {
   FC.assertTrue(FC.UNDECIDABLE instanceof Set, 'must be a Set');
-  for (const kw of ['HasExplicitMod', 'AnyEnchantment', 'HasVaalUniqueMod', 'IsVaalUnique',
-    'Mirrored', 'TwiceCorrupted', 'Identified', 'UnidentifiedItemTier', 'GemLevel', 'DropLevel',
-    'Height', 'Width', 'BaseArmour', 'BaseEvasion', 'BaseEnergyShield']) {
+  for (const kw of ['HasExplicitMod', 'HasVaalUniqueMod', 'IsVaalUnique',
+    'UnidentifiedItemTier', 'GemLevel', 'DropLevel',
+    'Height', 'Width', 'BaseArmour', 'BaseEvasion', 'BaseEnergyShield', 'AlwaysShow']) {
     FC.assertTrue(FC.UNDECIDABLE.has(kw), `${kw} must be undecidable`);
+  }
+  FC.assertEq(FC.UNDECIDABLE.size, 12, 'exactly these 12, no more, no fewer');
+});
+
+FC.test('TwiceCorrupted, Mirrored, Identified, AnyEnchantment and WaystoneTier are NOT undecidable -- they are context-driven (the fix)', () => {
+  for (const kw of ['TwiceCorrupted', 'Mirrored', 'Identified', 'AnyEnchantment', 'WaystoneTier']) {
+    FC.assertTrue(!FC.UNDECIDABLE.has(kw), `${kw} must no longer be in UNDECIDABLE`);
   }
 });
 
-// --- MEASURED DISCOVERY, end-to-end against the real filter ---
+// --- Context-driven boolean item-states (Task 4 fix, design doc commit 4b5baf9) ---
 //
-// The brief's own canonical golden test (and the task-4 verification checklist) assumed
-// "Rare Iron Ring @ AreaLevel 82" is HIDDEN by the endgame Class+AreaLevel gate at L2251
-// ($tier->raresendgame). Running the evaluator end-to-end against the real 5172-line filter
-// falsifies that assumption: L424 ($type->exotic->state $tier->twicecorruptedrare) fires
-// EARLIER for literally any Rare-rarity item —
-//     TwiceCorrupted True
-//     Rarity Rare
-// — with NO Class/BaseType restriction at all, and TwiceCorrupted is (correctly, per the
-// tri-state design) undecidable. Every Rare item hits this block before L2251 is ever
-// reached, so the honest engine reports 'uncertain', not 'hide' — it genuinely cannot tell
-// whether a random Rare ring is twice-corrupted, and refuses to guess "probably not" just to
-// reach a more satisfying-looking answer further down the file. This is NOT an evaluator bug:
-// it is the tri-state design working exactly as specified, revealing that this real filter's
-// "exotic item state" section (an unconditional highlight-anything-twice-corrupted rule)
-// dominates first-pass evaluation for nearly the whole item pool. See task-4-report.md.
-FC.golden('Iron Ring is UNCERTAIN end-to-end, not HIDDEN — an earlier universal TwiceCorrupted gate (L424) pre-empts the endgame Class+AreaLevel hide layer (L2251), at both AreaLevel 82 and 30', (text) => {
-  const { blocks } = FC.parseFilter(text);
-  const item = { name: 'Iron Ring', classCandidates: ['Rings'], isPattern: false };
-  const base = { areaLevel: 82, itemLevel: 80, rarity: 'Rare', quality: 0,
-                 sockets: 0, stackSize: 1, corrupted: false };
+// These conditions are pinned by Context, not guessed and not left undecidable.
+// The engine also enforces the logical implication corrupted === false =>
+// twiceCorrupted === false itself, so a caller can never accidentally poison
+// the evaluation by setting an inconsistent context.
 
-  const maps = FC.evaluate(blocks, item, base);
-  FC.assertEq(maps.visibility, 'uncertain', 'the earlier universal gate wins, not the endgame hide layer');
-  FC.assertTrue(!!maps.decidedBy && !!maps.decidedBy.tag, 'a tagged block decided (pre-empted) it');
-  FC.assertEq(maps.decidedBy.tag.tier, 'twicecorruptedrare', 'pre-empted by the exotic-state gate, not raresendgame');
-  FC.assertEq(maps.uncertainBecause[0].keyword, 'TwiceCorrupted', 'the undecidable condition is TwiceCorrupted, not Class');
-
-  const lvl = FC.evaluate(blocks, item, { ...base, areaLevel: 30 });
-  FC.assertEq(lvl.visibility, 'uncertain', 'the same universal gate has no AreaLevel condition, so it fires while levelling too');
-  FC.assertEq(lvl.decidedBy.tag.tier, 'twicecorruptedrare', 'still the exotic-state gate, not raresendgame, at either area level');
+FC.test('the exact poison rule: TwiceCorrupted True + Rarity Rare does NOT match when ctx.corrupted is false -- the block is skipped, not uncertain', () => {
+  const { blocks } = FC.parseFilter(
+    'Show # $type->exotic->state $tier->twicecorruptedrare\n\tTwiceCorrupted True\n\tRarity Rare\n');
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+  const o = FC.evaluate(blocks, item, { ...EVAL_CTX, corrupted: false });
+  FC.assertEq(o.visibility, 'hide', 'no block matches -> falls through to the no-match default, never uncertain');
+  FC.assertEq(o.decidedBy, null, 'the twicecorruptedrare block must not decide it at all');
 });
 
-// The Class+AreaLevel mechanism itself (Task 3's design; the reason for this whole golden
-// test) DOES work exactly as the brief describes — it is simply never reached end-to-end
-// because of the L424 pre-emption above. Slicing the block list to start just before the
-// endgame hide-layer section (L2251), well past the early exotic-state/decorator noise,
-// isolates and confirms the mechanism in the real filter's own rule text (not a synthetic
-// stand-in — see the Step-1 synthetic unit test for that).
-FC.golden('isolated from the L424 pre-emption, the real L2251 Class+AreaLevel gate decides Iron Ring exactly as designed', (text) => {
+FC.test('TwiceCorrupted True matches when ctx.corrupted && ctx.twiceCorrupted are both true', () => {
+  const { blocks } = FC.parseFilter(
+    'Show # $type->exotic->state $tier->twicecorruptedrare\n\tTwiceCorrupted True\n\tRarity Rare\n');
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+  const o = FC.evaluate(blocks, item, { ...EVAL_CTX, corrupted: true, twiceCorrupted: true });
+  FC.assertEq(o.visibility, 'show', 'both flags true -> the block decides, no guess needed');
+});
+
+FC.test('Mirrored True, Identified True, AnyEnchantment True and WaystoneTier >= 10 each evaluate from context, not unknown', () => {
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+
+  const mirrored = FC.parseFilter('Show\n\tMirrored True\n').blocks;
+  FC.assertEq(FC.evaluate(mirrored, item, { ...EVAL_CTX, mirrored: true }).visibility, 'show', 'Mirrored True, ctx.mirrored true');
+  FC.assertEq(FC.evaluate(mirrored, item, { ...EVAL_CTX, mirrored: false }).visibility, 'hide', 'Mirrored True, ctx.mirrored false');
+
+  const identified = FC.parseFilter('Show\n\tIdentified True\n').blocks;
+  FC.assertEq(FC.evaluate(identified, item, { ...EVAL_CTX, identified: true }).visibility, 'show', 'Identified True, ctx.identified true');
+  FC.assertEq(FC.evaluate(identified, item, { ...EVAL_CTX, identified: false }).visibility, 'hide', 'Identified True, ctx.identified false');
+
+  const enchant = FC.parseFilter('Show\n\tAnyEnchantment True\n').blocks;
+  FC.assertEq(FC.evaluate(enchant, item, { ...EVAL_CTX, enchanted: true }).visibility, 'show', 'AnyEnchantment True, ctx.enchanted true');
+  FC.assertEq(FC.evaluate(enchant, item, { ...EVAL_CTX, enchanted: false }).visibility, 'hide', 'AnyEnchantment True, ctx.enchanted false');
+
+  const waystone = FC.parseFilter('Show\n\tWaystoneTier >= 10\n').blocks;
+  FC.assertEq(FC.evaluate(waystone, item, { ...EVAL_CTX, waystoneTier: 15 }).visibility, 'show', 'WaystoneTier >= 10, ctx.waystoneTier 15');
+  FC.assertEq(FC.evaluate(waystone, item, { ...EVAL_CTX, waystoneTier: 0 }).visibility, 'hide', 'WaystoneTier >= 10, ctx.waystoneTier 0 (not a waystone)');
+});
+
+FC.test('Corrupted with a missing value is unknown, not true', () => {
+  // A malformed condition (parsed from a bare "Corrupted" line with no
+  // True/False value) must never be treated as an automatic match -- the old
+  // code's `|| (c.values[0] === undefined)` clause did exactly that.
+  const { blocks } = FC.parseFilter('Show\n\tCorrupted\n');
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+  const o = FC.evaluate(blocks, item, EVAL_CTX);
+  FC.assertEq(o.visibility, 'uncertain', 'malformed Corrupted condition must be unknown, never an automatic true');
+  FC.assertEq(o.uncertainBecause[0].keyword, 'Corrupted', 'reason recorded');
+});
+
+FC.test('HasExplicitMod is still uncertain -- the genuinely undecidable set must not be weakened', () => {
+  const { blocks } = FC.parseFilter('Show\n\tBaseType == "X"\n\tHasExplicitMod >=7 "a" "o"\n');
+  const o = FC.evaluate(blocks, { name: 'X', classCandidates: null, isPattern: false }, EVAL_CTX);
+  FC.assertEq(o.visibility, 'uncertain', 'HasExplicitMod must remain undecidable -- no mod data exists to decide it');
+});
+
+// --- MEASURED, end-to-end against the real filter (post-fix, design doc commit 4b5baf9) ---
+//
+// Before the fix, L424 ($type->exotic->state $tier->twicecorruptedrare) fired for literally
+// any Rare-rarity item ("TwiceCorrupted True" + "Rarity Rare", no Class/BaseType restriction
+// at all) because TwiceCorrupted was undecidable -- poisoning 1117 of 1170 items (95.5%) to
+// 'uncertain' before any real rule was ever reached (see the prior revision of this file /
+// task-4-report.md for the original measurement). The fix pins TwiceCorrupted from context and
+// enforces corrupted === false => twiceCorrupted === false in the engine, so at the default
+// context (not corrupted) that condition now evaluates false and the block is skipped, not
+// uncertain -- exactly like any other non-matching block.
+//
+// Re-measuring end-to-end (full, unsliced block list) with the same hand-built stand-in used
+// throughout this suite -- a generic Rare ring with no BaseType-specific tier of its own,
+// exactly the shape needed to exercise a pure Class+AreaLevel rule -- confirms L424 no longer
+// pre-empts it. But it is STILL not decided by the endgame hide layer ($tier->raresendgame,
+// L2251) end-to-end: two OTHER, earlier, legitimate honest-unknowns stand in the way, neither
+// of them new and neither of them weakened by this fix --
+//   - AreaLevel 82: L630 ($tier->tinyrares, a decorator), gated on `Width <= 2` / `Height 1`.
+//     Both are genuinely undecidable (this task's own "do NOT weaken" list) and untouched.
+//   - AreaLevel 30: L1889 ($type->special->alwaysshow), gated on `AlwaysShow True`, which this
+//     task's fix deliberately leaves undecidable (see evaluator.js's UNDECIDABLE comment).
+// Measured separately (see task-4-report.md): across the REAL 1170-item pool -- every item has
+// a concrete name derived from the filters' own BaseType conditions -- NEITHER L630 NOR L2251
+// ever actually decides a single real item (0 hits for both). Every real item is decided by an
+// earlier, BaseType-specific tier block first. This golden documents a synthetic-item mechanism
+// limit, not a defect in the tool's real, measured usefulness -- see the counts golden below
+// for that.
+FC.golden('a generic Rare Iron Ring (no dedicated BaseType tier) end-to-end: the fixed L424 gate no longer pre-empts it, but different, untouched, genuinely-undecidable rules still do', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const item = { name: 'Iron Ring', classCandidates: ['Rings'], isPattern: false };
+
+  const maps = FC.evaluate(blocks, item, { ...FC.DEFAULT_CONTEXT, areaLevel: 82 });
+  FC.assertEq(maps.visibility, 'uncertain', 'no longer pre-empted by TwiceCorrupted (fixed), but Width/Height (genuinely undecidable, untouched) still gate it first');
+  FC.assertEq(maps.decidedBy.line, 630, 'decided by the tinyrares decorator (Width/Height), not the fixed twicecorruptedrare gate, and raresendgame is never reached');
+  FC.assertTrue(maps.uncertainBecause.every(c => c.keyword === 'Width' || c.keyword === 'Height'),
+    'uncertain strictly because of Width/Height, never because of TwiceCorrupted');
+
+  const lvl = FC.evaluate(blocks, item, { ...FC.DEFAULT_CONTEXT, areaLevel: 30 });
+  FC.assertEq(lvl.visibility, 'uncertain', 'a different rule decides it while levelling');
+  FC.assertEq(lvl.decidedBy.line, 1889, 'decided by the AlwaysShow directive, deliberately left undecidable by this fix');
+  FC.assertTrue(!lvl.decidedBy.tag || lvl.decidedBy.tag.tier !== 'raresendgame', 'still not decided by the endgame hide layer while levelling, as expected');
+});
+
+// Confirms the Class+AreaLevel MECHANISM ITSELF directly against the real filter's own rule
+// text, sliced to isolate it from every earlier section (L424, L630, L1889 included) -- the
+// only way to demonstrate it decides Iron Ring at all, since (as measured above and in
+// task-4-report.md) it is architecturally unreachable end-to-end for a generic, BaseType-less
+// item. Kept as an independent regression check -- it passed before this fix too (it never
+// included L424), and still passes after.
+FC.golden('the real L2251 Class+AreaLevel gate decides Iron Ring exactly as designed, confirmed in isolation from the earlier sections', (text) => {
   const { blocks: allBlocks } = FC.parseFilter(text);
   const blocks = allBlocks.filter(b => b.line >= 2200);   // just above L2251, past the earlier noise
   const item = { name: 'Iron Ring', classCandidates: ['Rings'], isPattern: false };
-  const base = { areaLevel: 82, itemLevel: 80, rarity: 'Rare', quality: 0,
-                 sockets: 0, stackSize: 1, corrupted: false };
+  const base = { ...FC.DEFAULT_CONTEXT, areaLevel: 82 };
 
   const maps = FC.evaluate(blocks, item, base);
   FC.assertEq(maps.visibility, 'hide', 'a Rare ring is hidden in maps once the earlier gate is out of the way');
@@ -480,9 +567,13 @@ FC.golden('isolated from the L424 pre-emption, the real L2251 Class+AreaLevel ga
     'the endgame layer must NOT decide it while levelling');
 });
 
-// Same discovery, for Divine Orb: the SAME L424 gate (not the Class mechanism) is why it
-// does not decide end-to-end. Confirms the uncertainty is not a class-candidate regression.
-FC.golden('Divine Orb is UNCERTAIN end-to-end too, for the identical reason (L424), not a class-candidate failure', (text) => {
+// The headline requirement: Divine Orb must decide, not come back uncertain, at the default
+// endgame context. Before the fix it was pre-empted by the same L424 gate as Iron Ring above
+// (TwiceCorrupted undecidable, Rarity Rare matched); now that gate is skipped (corrupted is
+// false by default) and the walk reaches the real currency block, whose Class tri-state
+// decides 'show' -- exactly Task 3's classCandidates design working end-to-end, not just in
+// isolation.
+FC.golden("Divine Orb decides 'show' end-to-end at the default endgame context -- no longer uncertain", (text) => {
   const { blocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([blocks]);
   const divineOrb = items.find(i => i.name === 'Divine Orb');
@@ -490,16 +581,13 @@ FC.golden('Divine Orb is UNCERTAIN end-to-end too, for the identical reason (L42
   FC.assertEq(divineOrb.classCandidates.slice().sort(), ['Incubators', 'Stackable Currency'], 'candidate set intact');
 
   const o = FC.evaluate(blocks, divineOrb, EVAL_CTX);
-  FC.assertEq(o.visibility, 'uncertain', 'pre-empted before the currency block is ever reached');
-  FC.assertEq(o.decidedBy.tag.tier, 'twicecorruptedrare', 'same universal gate as Iron Ring, not a currency- or class-specific rule');
-  FC.assertEq(o.uncertainBecause[0].keyword, 'TwiceCorrupted', 'undecidable because of TwiceCorrupted, never because of Class');
+  FC.assertEq(o.visibility, 'show', 'Divine Orb must decide, not uncertain');
+  FC.assertEq(o.decidedBy.tag.type, 'currency', 'decided by the real currency tier block');
 });
 
-// Isolated from that pre-emption, Divine Orb's class-candidate set decides 'show' against the
-// real currency block exactly as Task 3's design intends — the whole reason classCandidates
-// exists. This is the mechanism-level proof; the two goldens above are the honest end-to-end
-// report of what actually happens when the whole file runs.
-FC.golden('isolated from the L424 pre-emption, Divine Orb decides true against the real currency block (Task 3 design goal, confirmed)', (text) => {
+// Kept as an independent regression check on the Class mechanism alone (unaffected by this
+// task's fix either way, since the sliced range never included L424).
+FC.golden('isolated confirmation: Divine Orb decides true against the real currency block (Task 3 design goal)', (text) => {
   const { blocks: allBlocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([allBlocks]);
   const divineOrb = items.find(i => i.name === 'Divine Orb');
@@ -510,15 +598,22 @@ FC.golden('isolated from the L424 pre-emption, Divine Orb decides true against t
 });
 
 // Regression guard for the headline "is this tool useful or drowning in non-answers" measure
-// (task-4 verification requirement). At the stated endgame context, across all 1170 derived
-// items, the overwhelming majority land in 'uncertain' — dominated by two early, unconditional
-// gates that have no Class/BaseType restriction at all: an "Instance Local Items"/"Quest
-// Items" Class rule (L282, catches every item with no class information) and the
-// TwiceCorrupted exotic-state rule above (L424, catches every item WITH class information,
-// since Rarity Rare is nearly universal and TwiceCorrupted can never be decided). Pinned here
-// so a change to evaluator.js or the filter is never silently absorbed; see task-4-report.md
-// for the full breakdown and discussion of what this means for the tool's usefulness.
-FC.golden('endgame show/hide/uncertain counts are pinned against the real filter (regression guard)', (text) => {
+// (task-4 verification requirement), RE-MEASURED after the fix. Before: show 52 / hide 1 /
+// uncertain 1117 (95.5% uncertain -- the tool showed almost nothing). After: uncertain drops to
+// 566 (48.4%) -- no longer the overwhelming majority, and the remaining uncertain items are
+// honestly, unavoidably uncertain, not a new poison rule:
+//   - 560 of 566 are decided by L282 ($type->questlikeexception $tier->questitems,
+//     `Class == "Instance Local Items" "Quest Items"`, no BaseType restriction at all). Every
+//     item whose classCandidates is null (no Class-bearing block in the filter names it,
+//     Task 3's own case 5/"no evidence" rule) hits Class -> 'unknown' here. This is NOT a new
+//     defect: it is the same honest tri-state Class design from Task 3, correctly refusing to
+//     guess a class with zero evidence -- fixing it would need an external item database,
+//     explicitly out of scope (design doc "Out of scope").
+//   - The remaining 6 are pattern-items hitting an exact `BaseType == "Gold"` (L194) -- BaseType
+//     against a pattern item is unconditionally 'unknown' per this task's own explicit
+//     instruction ("Do NOT weaken these"), regardless of how implausible the match looks.
+// See task-4-report.md for the full breakdown.
+FC.golden('endgame show/hide/uncertain counts are pinned against the real filter (regression guard, re-measured after the fix)', (text) => {
   const { blocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([blocks]);
   let show = 0, hide = 0, uncertain = 0;
@@ -527,6 +622,6 @@ FC.golden('endgame show/hide/uncertain counts are pinned against the real filter
     if (v === 'show') show++; else if (v === 'hide') hide++; else uncertain++;
   }
   FC.assertEq(items.length, 1170, 'total derived items');
-  FC.assertEq({ show, hide, uncertain }, { show: 52, hide: 1, uncertain: 1117 }, 'endgame (Rarity Rare) visibility counts');
+  FC.assertEq({ show, hide, uncertain }, { show: 384, hide: 220, uncertain: 566 }, 'endgame (Rarity Rare) visibility counts');
   console.log('endgame visibility counts', { total: items.length, show, hide, uncertain });   // surfaced in the UI too
 });
