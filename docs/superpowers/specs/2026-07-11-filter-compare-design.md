@@ -191,9 +191,27 @@ Operator semantics that must be implemented exactly, not normalised:
 - `HasExplicitMod >=N` is a **count of how many of the listed mods must match**, not a numeric comparison. (It is also `unknown` in practice — no mod data.)
 - `Rarity` is a bare space-separated set membership test, never an operator.
 
-### 5. Comparator
+### 5. Comparator — compare *in the same world*, not verdict-vs-verdict
 
-Run the item set through both filters under the same context. Bucket each item:
+Naively comparing each filter's final verdict throws the answer away. Measured: 562 of 1170 items have a genuinely unknowable visibility (mostly because their class is unresolvable). Comparing `uncertain` against `uncertain` yields `uncertain` — so nearly half the comparison would be non-answers, **including all the uniques.**
+
+But the question is not "what does each filter do?" — it is "**where do they differ?**" And the unknown facts (what class is this item? does it have 7 mods?) are properties of the **item**, identical for both filters. So both filters must be evaluated under the **same** assumed world, and the *comparison* judged world by world:
+
+> For every possible world `w`, compute `bucket(A(w), B(w))`.
+> If every world yields the **same bucket**, that bucket is **decided** — even when the visibility itself is not.
+> Only if the bucket differs across worlds is the row `uncertain`.
+
+A unique with an unresolvable class: in the world where it is a quest item, both filters show it; in the world where it is not, both hide it. The visibility is unknowable in isolation, but in **both** worlds the two filters **agree** — so the row is decidedly "no difference." The answer survives even though the verdict does not.
+
+**Enumerating worlds.** The dominant unknown is class. For each item, the possible-class set is:
+- `classCandidates`, when non-null; otherwise
+- every class named in any `Class` condition across **both** filters, plus one sentinel class named nowhere (representing "some class neither filter mentions").
+
+Evaluate both filters once per possible class. Residual unknowns (`HasExplicitMod` and friends) are resolved inside each world by the visibility DP; if a world is still uncertain for a filter, that world's bucket is uncertain.
+
+**This is forced by the tool's own acceptance test.** Loading one filter into *both* drop zones must report zero differences and zero uncertainty. Verdict-vs-verdict comparison fails that trivially — it would report 562 uncertain rows for a filter compared against itself. Same-world comparison passes it by construction, because identical filters in identical worlds produce identical outcomes.
+
+Bucket each item:
 
 | Bucket | Meaning |
 |--------|---------|
