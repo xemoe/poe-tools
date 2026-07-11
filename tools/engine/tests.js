@@ -1352,3 +1352,183 @@ FC.golden('the comparator detects exactly one deleted Show block\'s effect on th
   FC.assertEq(r.buckets.uncertain.length, 6, 'exactly the 6 real pattern-items, no more, no fewer');
   FC.assertTrue(r.buckets.uncertain.every(row => row.item.isPattern), 'every uncertain row is a pattern-item -- nothing spurious hiding among them');
 });
+
+// --- Rule diff (Task 6) ---
+//
+// FC.ruleDiff(blocksA, blocksB) -> { available, reason?, added, removed, changed }.
+// Aligns two filters on their $type-> / $tier-> tags (key = `${type}|${tier}`)
+// and reports which tagged rules were added, removed, or changed.
+//
+// CRITICAL, per the task brief and progress.md: disabled blocks are IN SCOPE.
+// `enabled` is part of the comparison signature -- a rule disabled in one
+// filter and enabled in the other (exactly how FilterBlade strictness presets
+// work) IS a difference, arguably the single most valuable one this component
+// can surface. Nothing here filters on `b.enabled` before aligning blocks.
+
+FC.test('rule diff unavailable when either filter is untagged', () => {
+  const A = FC.parseFilter('Show # $type->x $tier->y\n\tBaseType == "A"\n').blocks;
+  const B = FC.parseFilter('Show\n\tBaseType == "A"\n').blocks;
+  const d = FC.ruleDiff(A, B);
+  FC.assertEq(d.available, false, 'unavailable');
+  FC.assertTrue(!!d.reason, 'has a reason');
+});
+
+FC.test('detects added, removed, and changed blocks by tag', () => {
+  const A = FC.parseFilter(
+    'Show # $type->a $tier->1\n\tSetFontSize 40\nShow # $type->b $tier->1\n\tSetFontSize 30\n').blocks;
+  const B = FC.parseFilter(
+    'Show # $type->a $tier->1\n\tSetFontSize 45\nShow # $type->c $tier->1\n\tSetFontSize 30\n').blocks;
+  const d = FC.ruleDiff(A, B);
+  FC.assertEq(d.available, true, 'available');
+  FC.assertEq(d.changed.map(c => c.key), ['a|1'], 'changed');
+  FC.assertEq(d.removed.map(c => c.key), ['b|1'], 'removed (mine only)');
+  FC.assertEq(d.added.map(c => c.key),   ['c|1'], 'added (theirs only)');
+});
+
+// THE STRICTNESS-DIFFERENCE CASE. Same tag, same conditions/actions, but one
+// side is disabled ('#Show ...') and the other is enabled -- this is exactly
+// how a FilterBlade strictness preset differs from another (blocks get
+// disabled, not deleted or rewritten). It must be CHANGED, never silently
+// treated as "the same rule" just because the tag and body text match.
+FC.test('SAME tag but different enabled state is CHANGED -- the strictness-difference case, the most valuable output of this component', () => {
+  const A = FC.parseFilter('Show # $type->a $tier->1\n\tBaseType == "X"\n').blocks;
+  const B = FC.parseFilter('#Show # $type->a $tier->1\n#\tBaseType == "X"\n').blocks;
+  const d = FC.ruleDiff(A, B);
+  FC.assertEq(d.available, true, 'available');
+  FC.assertEq(d.added.length, 0, 'nothing added');
+  FC.assertEq(d.removed.length, 0, 'nothing removed -- the tag key exists on both sides');
+  FC.assertEq(d.changed.map(c => c.key), ['a|1'], 'exactly one changed entry, keyed by the shared tag');
+  FC.assertEq(d.changed[0].mine.enabled, true, 'mine is enabled');
+  FC.assertEq(d.changed[0].theirs.enabled, false, 'theirs is disabled -- this alone must trigger CHANGED');
+});
+
+// DUPLICATE KEYS must not be silently dropped. A naive `Map.set(key, block)`
+// (the shape of the brief's own illustrative stub) keeps only the LAST block
+// sharing a key, silently losing the earlier one from the diff entirely. Two
+// blocks share the key 'a|1' in A (only one in B); this must surface the
+// extra one as `removed`, never drop it, and must also expose the collision.
+FC.test('duplicate type|tier keys are not silently dropped', () => {
+  const A = FC.parseFilter(
+    'Show # $type->a $tier->1\n\tSetFontSize 10\nShow # $type->a $tier->1\n\tSetFontSize 20\n').blocks;
+  const B = FC.parseFilter('Show # $type->a $tier->1\n\tSetFontSize 10\n').blocks;
+  const d = FC.ruleDiff(A, B);
+  FC.assertEq(d.available, true, 'available');
+  FC.assertEq(d.changed.length, 0, 'the first pair (by encounter order) matches exactly -- no change');
+  FC.assertEq(d.removed.map(c => c.key), ['a|1'], 'the SECOND block sharing the key is surfaced as removed, never silently dropped');
+  FC.assertTrue(d.duplicateKeys.some(x => x.key === 'a|1' && x.mineCount === 2 && x.theirsCount === 1),
+    'the duplicate collision itself is surfaced, not hidden');
+});
+
+// A block whose tag comment matched only $tier-> (never $type->) is not
+// "$type->-tagged" at all, even though parser.js's `b.tag` is still truthy in
+// that case (tag: {type: null, tier: '...', style: null}) -- checking `b.tag`
+// alone (as the brief's own stub does) would be wrong. Such a filter must
+// still report unavailable, since there is genuinely nothing to align on.
+FC.test('a block tagged with $tier-> but no $type-> does not count as $type->-tagged', () => {
+  const A = FC.parseFilter('Show # $tier->y\n\tBaseType == "A"\n').blocks;
+  const B = FC.parseFilter('Show # $type->x $tier->y\n\tBaseType == "A"\n').blocks;
+  FC.assertEq(A[0].tag, { type: null, tier: 'y', style: null }, 'tier-only tag shape, confirmed');
+  const d = FC.ruleDiff(A, B);
+  FC.assertEq(d.available, false, 'A has no genuine $type-> tag, so this must be unavailable');
+});
+
+// GOLDEN — ACCEPTANCE TEST. The real filter diffed against itself must report
+// zero differences of any kind: if a filter differs from itself, the
+// signature function is non-deterministic (order-dependent JSON.stringify of
+// an object literal is stable in V8/Node, but this proves it end-to-end
+// rather than assuming it).
+FC.golden('ACCEPTANCE: the real filter diffed against itself reports zero rule differences', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const d = FC.ruleDiff(blocks, blocks);
+  FC.assertEq(d.available, true, 'available');
+  FC.assertEq([d.added.length, d.removed.length, d.changed.length], [0, 0, 0], 'identical, no differences');
+});
+
+// GOLDEN. Disables exactly ONE real block in an in-memory copy of the text
+// (prefixes its header and every body line with '#', following the same
+// disabled-directive convention the real file itself uses -- '#' glued
+// directly to the line, no inserted space, so parser.js's own disabled-line
+// discrimination logic (see parser.js's module comment) parses it as a real,
+// disabled directive rather than an ambiguous comment) -- never writes to
+// 0.5/POE2_0_0_5.filter itself. Confirms the strictness-difference case fires
+// on the real file, not just the hand-built unit test above.
+FC.golden('disabling exactly one real block in memory yields exactly one changed rule-diff entry, keyed by its own tag', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const target = blocks.find(b => b.enabled && b.tag && b.tag.type != null);
+  FC.assertTrue(!!target, 'at least one enabled, $type->-tagged block must exist in the real filter');
+  const targetIdx = blocks.indexOf(target);
+  const nextBlock = blocks[targetIdx + 1];
+
+  const lines = text.split(/\r?\n/);
+  const endLine = nextBlock ? nextBlock.line - 1 : lines.length;   // inclusive end of target's own lines
+  const modifiedLines = lines.slice();
+  for (let ln = target.line; ln <= endLine; ln++) {
+    const idx = ln - 1;
+    const raw = modifiedLines[idx];
+    if (raw.trim() === '') continue;                        // blank line -- leave alone
+    if (raw.trimStart().startsWith('#')) continue;           // already a comment/banner -- leave alone
+    modifiedLines[idx] = '#' + raw;                          // glued '#', matches the real disabled-line convention
+  }
+  const modifiedText = modifiedLines.join('\r\n');
+  FC.assertTrue(modifiedText !== text, 'the in-memory edit must actually have changed something');
+
+  const { blocks: modifiedBlocks } = FC.parseFilter(modifiedText);
+  const d = FC.ruleDiff(blocks, modifiedBlocks);
+
+  FC.assertEq(d.available, true, 'available');
+  FC.assertEq(d.added.length, 0, 'nothing added -- the tag key still exists on both sides');
+  FC.assertEq(d.removed.length, 0, 'nothing removed -- same reason');
+  FC.assertEq(d.changed.length, 1, 'exactly one changed entry');
+  FC.assertEq(d.changed[0].key, `${target.tag.type}|${target.tag.tier}`, 'the changed entry is keyed by the exact block we disabled');
+  FC.assertEq(d.changed[0].mine.enabled, true, 'mine (the real, unmodified filter) is still enabled');
+  FC.assertEq(d.changed[0].theirs.enabled, false, 'theirs (the in-memory copy) is now disabled');
+});
+
+// GOLDEN — measures and reports how many of the real filter's $type->-tagged
+// blocks (enabled + disabled) share a duplicate type|tier key, per the task's
+// explicit instruction to measure this rather than assume either way.
+//
+// MEASURED (not assumed): 511 blocks carry a genuine $type-> tag (of the
+// filter's 512 total blocks -- 293 active + 219 disabled, per the parser's
+// own golden count -- exactly one block's comment matches $tier-> without a
+// $type-> at all, so it is not "$type->-tagged" per this task's own
+// definition; see the dedicated unit test above pinning that exact shape).
+// ZERO of those 511 share a type|tier key with another -- NeverSink's real
+// tagging scheme is, in fact, collision-free today. This is a genuine,
+// measured finding, not an assumption: the duplicate-key handling in
+// rulediff.js (positional comparison within a key group, plus the
+// `duplicateKeys` diagnostic) is exercised and pinned by the synthetic unit
+// tests above; this golden test proves the real file simply never exercises
+// that path today, and pins the finding as a regression guard so a future
+// change to either the filter or the parser that introduces a collision is
+// noticed rather than silently absorbed.
+FC.golden('measures duplicate type|tier keys across every $type->-tagged block in the real filter (enabled + disabled)', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const tagged = blocks.filter(b => b.tag && b.tag.type != null);
+  const groups = new Map();
+  for (const b of tagged) {
+    const k = `${b.tag.type}|${b.tag.tier}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(b);
+  }
+  const dupGroups = [...groups.entries()].filter(([, g]) => g.length > 1);
+  const duplicateKeyCount = dupGroups.length;
+  const duplicateBlockCount = dupGroups.reduce((acc, [, g]) => acc + g.length, 0);
+
+  console.log('rule-diff duplicate-key measurement', {
+    totalTaggedBlocks: tagged.length,
+    distinctKeys: groups.size,
+    duplicateKeyCount,
+    duplicateBlockCount,
+    sampleDuplicateKeys: dupGroups.slice(0, 5).map(([k, g]) => ({ key: k, count: g.length, lines: g.map(b => b.line) })),
+  });
+
+  FC.assertEq(tagged.length, 511, 'total $type->-tagged blocks (enabled + disabled) in the real filter (512 total blocks minus 1 tier-only-tagged block)');
+  FC.assertEq(duplicateKeyCount, 0, 'distinct type|tier keys shared by more than one $type->-tagged block -- measured zero in the real filter today');
+  FC.assertEq(duplicateBlockCount, 0, 'total blocks participating in a duplicate-key collision -- measured zero');
+
+  // Confirm ruleDiff itself agrees (never silently drops or invents a
+  // different count) when the real filter is compared against itself.
+  const d = FC.ruleDiff(blocks, blocks);
+  FC.assertEq(d.duplicateKeys.length, duplicateKeyCount, 'FC.ruleDiff reports exactly the same duplicate-key count independently measured here');
+});

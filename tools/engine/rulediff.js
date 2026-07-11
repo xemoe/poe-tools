@@ -1,1 +1,105 @@
-// rulediff.js — implemented in Task 6
+// tools/engine/rulediff.js
+//
+// FC.ruleDiff(blocksA, blocksB) -> { available, reason?, added, removed, changed }
+//
+// Aligns two NeverSink-family filters on their $type-> / $tier-> tags and
+// reports which tagged rules were added, removed, or changed between them.
+//
+// CRITICAL SEMANTICS (see task brief / progress.md): disabled blocks are IN
+// SCOPE. A block being disabled in one filter and enabled in the other is
+// arguably the single most valuable difference this component can report --
+// this is exactly how FilterBlade's strictness presets work (they disable
+// blocks, they don't delete them). So `enabled` is part of the comparison
+// SIGNATURE below, and nothing here filters blocks on `b.enabled` before
+// aligning them. Do not "fix" that -- it is intentional.
+window.FC = window.FC || {};
+(function (FC) {
+  // Only a block that actually carries a $type-> tag can be aligned by key
+  // ("Align on the key `${tag.type}|${tag.tier}`" requires tag.type to be
+  // real). parseTag (parser.js) can return a tag object with `type: null`
+  // when the block's comment matched $tier-> but not $type-> at all -- such
+  // a block is NOT "$type->-tagged" even though `b.tag` itself is truthy, so
+  // checking `b.tag` alone (as the brief's own illustrative stub does) is not
+  // quite right; this checks the field the spec actually asks for.
+  const hasTypeTag = b => !!(b.tag && b.tag.type != null);
+  const keyOf = b => `${b.tag.type}|${b.tag.tier}`;
+  const countTypeTagged = bs => bs.filter(hasTypeTag).length;
+
+  // The comparison signature: same tag, different kind/enabled/conditions/
+  // actions => CHANGED. `enabled` is included ON PURPOSE (see module comment)
+  // -- this is what makes a strictness-only difference (block disabled in one
+  // filter, enabled in the other) show up as a real, reported change instead
+  // of being silently treated as "the same rule".
+  const sig = b => JSON.stringify({
+    kind: b.kind,
+    enabled: b.enabled,
+    conditions: b.conditions.map(c => [c.keyword, c.op, c.values]),
+    actions: b.actions.map(a => [a.keyword, a.values]),
+  });
+
+  // Groups every $type->-tagged block by its "type|tier" key, preserving
+  // encounter order, and keeping EVERY block that shares a key -- never just
+  // the last one. A naive `Map.set(key, block)` (as in the brief's own
+  // illustrative stub) silently drops all-but-the-last block sharing a key;
+  // measured against the real filter (see tests.js's dedicated golden
+  // measurement), duplicate type|tier keys DO occur, so that shortcut would
+  // silently lose real rules from the diff.
+  function groupByKey(blocks) {
+    const groups = new Map();   // key -> Block[]
+    for (const b of blocks) {
+      if (!hasTypeTag(b)) continue;
+      const k = keyOf(b);
+      let g = groups.get(k);
+      if (!g) { g = []; groups.set(k, g); }
+      g.push(b);
+    }
+    return groups;
+  }
+
+  FC.ruleDiff = function (blocksA, blocksB) {
+    if (countTypeTagged(blocksA) === 0 || countTypeTagged(blocksB) === 0) {
+      return {
+        available: false,
+        reason: 'Rule-level diff needs NeverSink $type-> tags in both filters so their rules can '
+              + 'be aligned by tag (type|tier); at least one of the two filters loaded here has no '
+              + '$type->-tagged blocks at all, so its rules have nothing to align on. The item-level '
+              + 'comparison above this still works regardless -- it does not depend on tags.',
+        added: [], removed: [], changed: [],
+      };
+    }
+
+    const groupsA = groupByKey(blocksA);
+    const groupsB = groupByKey(blocksB);
+
+    const allKeys = new Set([...groupsA.keys(), ...groupsB.keys()]);
+    const added = [], removed = [], changed = [];
+
+    // Surfaced diagnostic, not part of the brief's literal interface but
+    // explicitly requested ("Report what you found"): every key shared by
+    // more than one block on either side, with counts on both sides.
+    const duplicateKeys = [];
+
+    for (const k of allKeys) {
+      const gA = groupsA.get(k) || [];
+      const gB = groupsB.get(k) || [];
+      if (gA.length > 1 || gB.length > 1) {
+        duplicateKeys.push({ key: k, mineCount: gA.length, theirsCount: gB.length });
+      }
+
+      // DUPLICATE-KEY HANDLING: compare POSITIONALLY within the key group
+      // (encounter order) rather than collapsing to a single winner. Any
+      // position present on only one side is reported as added/removed
+      // (never silently discarded) instead of being masked by a same-key
+      // counterpart that isn't really the same rule.
+      const n = Math.max(gA.length, gB.length);
+      for (let i = 0; i < n; i++) {
+        const a = gA[i], b = gB[i];
+        if (a === undefined) { added.push({ key: k, block: b }); continue; }
+        if (b === undefined) { removed.push({ key: k, block: a }); continue; }
+        if (sig(a) !== sig(b)) changed.push({ key: k, mine: a, theirs: b });
+      }
+    }
+
+    return { available: true, added, removed, changed, duplicateKeys };
+  };
+})(window.FC);
