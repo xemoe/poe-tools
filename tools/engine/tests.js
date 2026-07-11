@@ -889,3 +889,185 @@ FC.golden('every item with resolved classCandidates (singleton or multi) decides
   FC.assertEq(resolvedUncertain, 0, 'no item with class evidence should remain uncertain at the default endgame context');
   FC.assertEq(resolvedShow + resolvedHide, 551, 'matches the 269 singleCandidate + 282 multiCandidate coverage from Task 3');
 });
+
+// --- Comparator (Task 5) ---
+//
+// THE BRIEF'S APPROACH (evaluate each side, bucket on (a.visibility,
+// b.visibility), 'uncertain' if either side is uncertain) IS WRONG: measured
+// on the real filter, 562 of 1170 items (including all 272 uniques) have a
+// genuinely unknowable visibility, so verdict-vs-verdict reports ~48% of the
+// item pool as 'uncertain' -- and reports the SAME 562 uncertain rows when a
+// filter is compared against ITSELF, failing the tool's own acceptance test.
+//
+// THE FIX (design doc "5. Comparator — compare in the same world"): the
+// unknown facts (what class is this item?) are properties of the ITEM,
+// identical for both filters. Evaluate both filters under the SAME assumed
+// world (one world per possible class, per FC.evaluate's own tri-state Class
+// semantics), and classify the COMPARISON world by world. If every world
+// agrees whether — and how — the two filters differ, that is decided even
+// when the visibility itself is not.
+
+FC.test('A hides X, B shows X -> onlyTheirsShows', () => {
+  const A = FC.parseFilter('Hide\n\tBaseType == "X"\n').blocks;
+  const B = FC.parseFilter('Show\n\tBaseType == "X"\n').blocks;
+  const items = [{ name: 'X', classCandidates: null, isPattern: false }];
+  const r = FC.compare(A, B, items, EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'onlyTheirsShows', 'bucket');
+  FC.assertEq(r.buckets.onlyTheirsShows.length, 1, 'count');
+});
+
+FC.test('both show X with different SetFontSize -> bothShowDiffer', () => {
+  const A = FC.parseFilter('Show\n\tBaseType == "X"\n\tSetFontSize 45\n').blocks;
+  const B = FC.parseFilter('Show\n\tBaseType == "X"\n\tSetFontSize 30\n').blocks;
+  const r = FC.compare(A, B, [{ name: 'X', classCandidates: null, isPattern: false }], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'bothShowDiffer', 'bucket');
+});
+
+// THE KEY ONE. Both filters carry the IDENTICAL text: a quest-items-style
+// exemption (Show, Class == two names, no BaseType -- mirrors the real
+// filter's L282 $type->questlikeexception) plus the item's own Hide tier (a
+// plain BaseType match). The item's class is wholly unresolvable
+// (classCandidates: null): no block anywhere pins its class, mirroring the
+// real filter's 619 classCandidates:null items (which is where all 562 of
+// the real filter's genuinely-uncertain-verdict items live, per Task 4).
+//
+// Verdict-vs-verdict would call this 'uncertain' for EACH filter separately
+// (World A -- it IS a quest item -- shows it; World B -- it is NOT --
+// falls to the Hide tier: these genuinely disagree in isolation, exactly
+// like the real Giant Maul case from task-4-report.md). But comparing IN THE
+// SAME WORLD: in the "Instance Local Items"/"Quest Items" worlds, BOTH
+// filters show it (the identical exemption fires identically for both); in
+// the sentinel "some other class" world, BOTH fall through to the identical
+// Hide tier. The two filters AGREE in every world -- decidedly no
+// difference -- even though the item's own visibility is never resolved.
+FC.test('THE KEY ONE: unresolvable-class item, identical quest-exemption + identical Hide tier in both filters -> bothShowSame/bothHide, never uncertain', () => {
+  const text = 'Show\n\tClass == "Instance Local Items" "Quest Items"\nHide\n\tBaseType == "Ghost Maul"\n';
+  const A = FC.parseFilter(text).blocks;
+  const B = FC.parseFilter(text).blocks;   // parsed separately -- NOT the same array reference, on purpose
+  const item = { name: 'Ghost Maul', classCandidates: null, isPattern: false };
+  const r = FC.compare(A, B, [item], EVAL_CTX);
+  FC.assertTrue(r.rows[0].bucket === 'bothShowSame' || r.rows[0].bucket === 'bothHide',
+    `verdict-vs-verdict would call this 'uncertain'; same-world comparison must call it bothShowSame/bothHide (they agree in every world), got ${r.rows[0].bucket}`);
+  // Measured (pinned, not just "one of the two"): the "Instance Local
+  // Items"/"Quest Items" worlds both show it; the sentinel world both hide
+  // it. The tie-break convention (report 'bothShowSame' if ANY world shows
+  // agreement that way) makes this specific construction decide bothShowSame.
+  FC.assertEq(r.rows[0].bucket, 'bothShowSame', 'measured outcome of this exact construction');
+  FC.assertEq(r.buckets.uncertain.length, 0, 'never uncertain');
+});
+
+// Worlds genuinely DISAGREE on the bucket -- the filters differ only inside
+// one world. A: Show on Class=="Foo", Hide on BaseType=="Widget". B: the
+// MIRROR IMAGE (Hide on Class=="Foo", Show on BaseType=="Widget"). In the
+// "Foo" world, A shows it and B hides it (onlyMineShows); in the sentinel
+// ("not Foo") world, A hides it and B shows it (onlyTheirsShows) -- two
+// DIFFERENT kinds of difference depending on the item's unknowable true
+// class. Neither answer can be asserted with confidence -- honestly uncertain.
+FC.test('worlds genuinely disagree on the BUCKET (filters differ only inside one world) -> uncertain', () => {
+  const A = FC.parseFilter('Show\n\tClass == "Foo"\nHide\n\tBaseType == "Widget"\n').blocks;
+  const B = FC.parseFilter('Hide\n\tClass == "Foo"\nShow\n\tBaseType == "Widget"\n').blocks;
+  const item = { name: 'Widget', classCandidates: null, isPattern: false };
+  const r = FC.compare(A, B, [item], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'uncertain', 'bucket');
+  FC.assertEq(r.buckets.bothShowSame.length, 0, 'not double-counted');
+  FC.assertEq(r.buckets.onlyMineShows.length, 0, 'not double-counted either -- the disagreement itself is what is reported');
+});
+
+// A genuinely undecidable condition (HasExplicitMod, not resolvable by any
+// class-world pinning at all -- it is unconditionally 'unknown' regardless
+// of item or context, per evaluator.js's UNDECIDABLE set) makes ONE side
+// (not both) uncertain -> the row must be uncertain, never silently folded
+// into 'bothShowSame' just because the other side is a plain, decided show.
+FC.test('a genuinely undecidable condition on only one side -> uncertain, never counted elsewhere', () => {
+  const A = FC.parseFilter('Show\n\tBaseType == "X"\n\tHasExplicitMod >=1 "a"\n').blocks;
+  const B = FC.parseFilter('Show\n\tBaseType == "X"\n').blocks;
+  const r = FC.compare(A, B, [{ name: 'X', classCandidates: null, isPattern: false }], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'uncertain', 'bucket');
+  FC.assertEq(r.buckets.bothShowSame.length, 0, 'not double-counted');
+});
+
+// A resolved (non-null) classCandidates item needs no world enumeration at
+// all -- FC.evaluate's own tri-state Class logic over the candidate SET
+// already captures the ambiguity soundly (Task 3's design). Confirms
+// compare.js does not needlessly fork a single-world item.
+FC.test('a resolved classCandidates item (Divine-Orb shape) compares in a single world, no forking needed', () => {
+  const text = 'Show\n\tClass == "Incubators" "Stackable Currency"\n\tBaseType == "Divine Orb"\n';
+  const A = FC.parseFilter(text).blocks;
+  const B = FC.parseFilter('Hide\n\tBaseType == "Divine Orb"\n').blocks;
+  const item = { name: 'Divine Orb', classCandidates: ['Incubators', 'Stackable Currency'], isPattern: false };
+  const r = FC.compare(A, B, [item], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'onlyMineShows', 'A shows it (every candidate satisfies the Class check), B hides it');
+});
+
+// GOLDEN — THE ACCEPTANCE TEST. This is the most important test in the
+// project: compare the REAL filter against ITSELF. Every difference bucket
+// MUST be empty and `uncertain` MUST be zero. If it is not, the comparator
+// model is broken, full stop -- see the module comment in compare.js for the
+// (measured, not assumed) fix this required: comparing per-world OUTCOME
+// OBJECTS for byte-identical agreement (visibility + style + styleUncertain
+// all equal), rather than merely "neither side is 'uncertain'", is what lets
+// two independently-'uncertain'-but-IDENTICAL verdicts count as agreement.
+FC.golden('ACCEPTANCE TEST: comparing the real filter against itself yields zero differences and zero uncertainty', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks, blocks]);
+  FC.assertEq(items.length, 1170, 'derived item count unchanged');
+
+  const t0 = Date.now();
+  const r = FC.compare(blocks, blocks, items, FC.DEFAULT_CONTEXT);
+  const elapsed = Date.now() - t0;
+
+  FC.assertEq(r.buckets.onlyTheirsShows.length, 0, 'a filter must never be reported as showing something it, itself, hides');
+  FC.assertEq(r.buckets.onlyMineShows.length, 0, 'same, the other direction');
+  FC.assertEq(r.buckets.bothShowDiffer.length, 0, 'a filter cannot style-differ from itself');
+  FC.assertEq(r.buckets.uncertain.length, 0,
+    'ZERO uncertain -- the model must never report a filter as disagreeing with itself, even for the 562 items whose OWN verdict is genuinely unknowable in isolation');
+  FC.assertEq(r.buckets.bothShowSame.length + r.buckets.bothHide.length, 1170,
+    'every item lands in agreement (bothShowSame + bothHide covers the whole pool)');
+
+  console.log('same-world self-comparison runtime (ms)', elapsed,
+    'worldClassCount', r.worldClassCount, 'worldsEvaluated (post-reduction)', r.worldsEvaluated);
+});
+
+// GOLDEN: pin the exact bucket counts for the real filter vs itself, as a
+// regression guard -- measured directly, not assumed. 388/220 were the raw
+// per-item show/hide split from evaluate() alone (Task 4); the same-world
+// comparator's bothShowSame/bothHide split is different (944/226) because
+// many of the 562 items whose OWN verdict is unresolvable in isolation
+// nonetheless AGREE with themselves in every world (trivially -- see
+// compare.js) and are folded into bothShowSame/bothHide here, not left
+// 'uncertain'.
+FC.golden('same-world self-comparison bucket counts are pinned against the real filter (regression guard)', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks, blocks]);
+  const r = FC.compare(blocks, blocks, items, FC.DEFAULT_CONTEXT);
+  const counts = {};
+  for (const k of Object.keys(r.buckets)) counts[k] = r.buckets[k].length;
+  FC.assertEq(counts, {
+    onlyTheirsShows: 0,
+    onlyMineShows: 0,
+    bothShowDiffer: 0,
+    bothShowSame: 944,
+    bothHide: 226,
+    uncertain: 0,
+  }, 'exact bucket counts, self-comparison');
+  FC.assertEq(r.totals, { mineShown: 944, theirsShown: 944, uncertain: 0, total: 1170 }, 'per-filter totals agree with each other, self-comparison');
+});
+
+// GOLDEN: the comparator can also detect a REAL difference on the real
+// filter, not just confirm agreement -- sanity-checks that the same-world
+// model does not accidentally suppress genuine differences while fixing the
+// false-uncertain problem above. Flips the real currency tier's Show to Hide
+// in a copy of the filter and confirms the comparator surfaces it.
+FC.golden('the comparator detects a real, deliberately-introduced difference against a modified copy of the real filter', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const modifiedText = text.replace(
+    'Show # $type->currency $tier->s !apex_stier',
+    'Hide # $type->currency $tier->s !apex_stier'
+  );
+  FC.assertTrue(modifiedText !== text, 'the replacement must actually have matched something in the real file');
+  const { blocks: modifiedBlocks } = FC.parseFilter(modifiedText);
+  const { items } = FC.deriveItemSet([blocks, modifiedBlocks]);
+  const r = FC.compare(blocks, modifiedBlocks, items, FC.DEFAULT_CONTEXT);
+  FC.assertTrue(r.buckets.onlyMineShows.length > 0, 'flipping a real Show tier to Hide must surface as a real, detected difference');
+  FC.assertEq(r.buckets.onlyTheirsShows.length, 0, 'the flip only removed visibility from the modified copy, never added any');
+});
