@@ -203,11 +203,24 @@ But the question is not "what does each filter do?" — it is "**where do they d
 
 A unique with an unresolvable class: in the world where it is a quest item, both filters show it; in the world where it is not, both hide it. The visibility is unknowable in isolation, but in **both** worlds the two filters **agree** — so the row is decidedly "no difference." The answer survives even though the verdict does not.
 
-**Enumerating worlds.** The dominant unknown is class. For each item, the possible-class set is:
-- `classCandidates`, when non-null; otherwise
-- every class named in any `Class` condition across **both** filters, plus one sentinel class named nowhere (representing "some class neither filter mentions").
+**Every unknown is a fact about the ITEM — so every unknown is shared, and belongs in the world, not inside one filter.**
 
-Evaluate both filters once per possible class. Residual unknowns (`HasExplicitMod` and friends) are resolved inside each world by the visibility DP; if a world is still uncertain for a filter, that world's bucket is uncertain.
+This is the load-bearing correction. Leaving unknowns *inside* each filter's evaluation lets two filters that behave in exactly opposite ways both return `uncertain` and be mistaken for agreement. Measured: a filter that shows-if-X and a filter that hides-if-X — total disagreement — compared as "no difference." A false "no difference" is the worst failure this tool can produce.
+
+So unknowns are pushed out into the world, and **inside a world both filters are fully decided**, making the comparison exact.
+
+1. **Pin what the user can pin — context.** `AlwaysShow`, `UnidentifiedItemTier`, `GemLevel`, `DropLevel`, `Width`, `Height`, `IsVaalUnique`, `HasVaalUniqueMod` join the context bar with sensible defaults (all false / 0 / 1×1). `AlwaysShow` alone was poisoning every equipment item, exactly as `TwiceCorrupted` did before it.
+
+2. **Enumerate what remains — the world set.** Per item:
+   - **Class**: `classCandidates` if non-null; otherwise every class-name string appearing in **any** `Class` condition across both filters — **including the values of bare/substring `Class` conditions** — plus one sentinel class named nowhere.
+     Harvesting only from `Class ==` was measured to make `Class "Map Fragments" "Tablet"` (L4113) *dead code for every item, always*: flipping that rule `Show`→`Hide` in the real filter produced **zero** detected difference.
+   - **`HasExplicitMod`**: each distinct condition instance reachable for the item is an independent boolean fact.
+
+3. Evaluate **both** filters under each world. Within a world there are no unknowns, so both sides decide. Compare the buckets. Same bucket in every world → decided. Different bucket in any world → `uncertain`.
+
+Bound the enumeration (classes × 2^facts). If an item exceeds the bound, report it `uncertain` and **say so** — never silently sample.
+
+There is no "both uncertain therefore they agree" rule. It does not exist, because within a world nothing is uncertain.
 
 **This is forced by the tool's own acceptance test.** Loading one filter into *both* drop zones must report zero differences and zero uncertainty. Verdict-vs-verdict comparison fails that trivially — it would report 562 uncertain rows for a filter compared against itself. Same-world comparison passes it by construction, because identical filters in identical worlds produce identical outcomes.
 
