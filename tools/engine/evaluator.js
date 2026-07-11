@@ -137,47 +137,184 @@ window.FC = window.FC || {};
     }
   }
 
-  // Walk blocks in order. On a match, accumulate the block's actions into the
-  // style; if the block also carries Continue, keep walking — otherwise this
-  // block decides visibility. A block whose match hinges on an 'unknown'
-  // condition makes the whole outcome 'uncertain': never guess past it.
+  function freshStyle() {
+    return { textColor: null, borderColor: null, bgColor: null, fontSize: null,
+             minimapIcon: null, beam: null, sound: null, builtinSound: null,
+             disableDropSound: false };
+  }
+
+  // Replays one leaf's Continue-accumulated block chain (plus its deciding
+  // block, if any) into a style object from scratch. Two leaves that agree on
+  // visibility can still disagree on style -- see styleUncertain below.
+  function styleFromLeaf(leaf) {
+    const style = freshStyle();
+    for (const b of leaf.through) applyActions(style, b.actions);
+    if (leaf.decidedBy) applyActions(style, leaf.decidedBy.actions);
+    return style;
+  }
+
+  // Plain values only (numbers/strings/arrays/null) -- safe and sufficient,
+  // no Dates/RegExps/cycles ever appear in a style object.
+  const sameStyle = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  // Caps the number of DISTINCT unknown branch points explored per item. See
+  // the design doc "4. Evaluator" ("Branching is bounded"). Kept small and
+  // meaningful only because the search below is memoized by block index (see
+  // decide() below) -- without that, the same later ambiguous block reached
+  // via two different earlier branch choices would be re-explored (and
+  // re-forked) independently every time, and the cap would trigger on almost
+  // every item with any class-unknown ambiguity, defeating the whole fix.
+  const BRANCH_CAP = 16;
+  FC.BRANCH_CAP = BRANCH_CAP;
+
+  // Two-world (possible-worlds) search over blockIndex.
+  //
+  // `unknown` must not be contagious (design doc "4. Evaluator", "unknown must
+  // not be contagious -- explore both worlds", commit 9bf2607). A block whose
+  // match hinges on an unknown condition -- no condition is definitely false,
+  // but at least one is unknown -- has exactly two possible worlds:
+  //
+  //   World A -- the block MATCHES: apply its actions; if it has Continue,
+  //              keep walking from the next block; otherwise it decides.
+  //   World B -- the block does NOT match: continue from the next block,
+  //              style unchanged.
+  //
+  // Both are explored exhaustively (not heuristically). Blocks with a
+  // definitely-false condition are skipped as before, with no branching.
+  // Disabled blocks are skipped entirely. On a definite match (no unknown),
+  // behaviour is exactly the old single-path walk: apply actions, keep going
+  // on Continue, otherwise decide.
+  //
+  // THE KEY INSIGHT that keeps this cheap: which block ultimately decides
+  // visibility from index i onward depends ONLY on i (and the fixed item/ctx)
+  // -- never on the style accumulated getting there. So "what can happen from
+  // block i onward" is memoized by i alone: decide(i) is computed once and
+  // shared by every branch that reaches i, however it got there. Combining a
+  // fork's two worlds is then a UNION of leaf lists, not a cartesian product
+  // -- the search is O(blocks) internally, not O(2^forks). Style still
+  // depends on the path (which blocks were assumed to match on the way), so
+  // each leaf separately records its own suffix chain (`through`) and style
+  // is replayed per leaf, only at the end.
+  //
+  // The search produces a set of LEAVES, each a fully-decided (visibility,
+  // decidedBy, through-chain) reached along one combination of branch
+  // choices. They are then combined:
+  //   - all leaves agree on visibility -> DECIDED, no guess was made. If their
+  //     replayed styles differ, visibility is still decided but the style is
+  //     flagged not fully determined (styleUncertain).
+  //   - leaves disagree on visibility -> 'uncertain', genuinely undecidable;
+  //     the branching conditions are recorded in uncertainBecause.
+  //
+  // Bounded by BRANCH_CAP DISTINCT fork points across the whole search (each
+  // counted once, thanks to memoization); exceeding it aborts the entire
+  // search and reports 'uncertain' with branchCapHit: true rather than
+  // silently truncating and guessing.
   FC.evaluate = function (blocks, item, ctx) {
-    const style = { textColor: null, borderColor: null, bgColor: null, fontSize: null,
-                    minimapIcon: null, beam: null, sound: null, builtinSound: null,
-                    disableDropSound: false };
-    const accumulated = [];
+    const memo = new Map();             // blockIndex -> { leaves: [...] }
+    const branchConditions = [];        // every condition that ever caused a fork (deduped)
+    const seenBranchKeys = new Set();
+    let forkCount = 0;
+    let capped = false;
 
-    for (const b of blocks) {
-      if (!b.enabled) continue;
-
-      // Scoped to THIS block only. An earlier block that turned out not to
-      // match (a later condition of ITS OWN evaluated false) must never leak
-      // its conditions into the reason reported for a later block's
-      // uncertainty -- that would misreport *why* the outcome is uncertain,
-      // which is exactly the honesty this field exists to preserve.
-      let matched = true, unknown = false;
-      const blockUncertainBecause = [];
-      for (const c of b.conditions) {
-        const r = matchCondition(c, item, ctx);
-        if (r === 'unknown') { unknown = true; blockUncertainBecause.push(c); }
-        else if (r === false) { matched = false; break; }
+    function recordBranchConditions(conds) {
+      for (const c of conds) {
+        const key = c.keyword + '@' + c.line;
+        if (!seenBranchKeys.has(key)) { seenBranchKeys.add(key); branchConditions.push(c); }
       }
-      if (!matched) continue;
-
-      // Matched, but only because we couldn't decide something -> we don't know.
-      if (unknown) {
-        return { visibility: 'uncertain', style, decidedBy: b, accumulated,
-                 uncertainBecause: blockUncertainBecause };
-      }
-
-      applyActions(style, b.actions);
-      if (b.actions.some(a => a.keyword === 'Continue')) { accumulated.push(b); continue; }
-      return { visibility: b.kind === 'Show' ? 'show' : 'hide',
-               style, decidedBy: b, accumulated, uncertainBecause: [] };
     }
 
-    // No block decided it. PoE shows unmatched items by default, but every real
-    // filter ends in a catch-all; reaching here means the filter never matched.
-    return { visibility: 'hide', style, decidedBy: null, accumulated, uncertainBecause: [] };
+    // decide(index): every outcome reachable starting the walk at `index`,
+    // as a flat list of leaves. Memoized -- see the module comment above.
+    function decide(index) {
+      if (capped) return { leaves: [] };
+      const cached = memo.get(index);
+      if (cached) return cached;
+
+      if (index >= blocks.length) {
+        // No block decided it on this path. Every real filter ends in a
+        // catch-all; reaching here means this path's walk never matched.
+        const res = { leaves: [{ visibility: 'hide', decidedBy: null, through: [] }] };
+        memo.set(index, res);
+        return res;
+      }
+
+      const b = blocks[index];
+      if (!b.enabled) { const res = decide(index + 1); memo.set(index, res); return res; }
+
+      // Scoped to THIS block only -- an earlier block that turned out not to
+      // match must never leak its conditions into a later block's reported reason.
+      let matched = true, hasUnknown = false;
+      const blockUnknowns = [];
+      for (const c of b.conditions) {
+        const r = matchCondition(c, item, ctx);
+        if (r === false) { matched = false; break; }
+        if (r === 'unknown') { hasUnknown = true; blockUnknowns.push(c); }
+      }
+      if (!matched) { const res = decide(index + 1); memo.set(index, res); return res; }
+
+      const hasContinue = b.actions.some(a => a.keyword === 'Continue');
+
+      // Leaves produced by ASSUMING this block matches (World A). If it also
+      // has Continue, those are whatever decide(index+1) yields, with `b`
+      // prepended to each leaf's own through-chain (a fresh array per leaf --
+      // never mutates the memoized suffix result).
+      const matchLeaves = () => {
+        if (hasContinue) {
+          const next = decide(index + 1);
+          return next.leaves.map(l => (
+            { visibility: l.visibility, decidedBy: l.decidedBy, through: [b].concat(l.through) }
+          ));
+        }
+        return [{ visibility: b.kind === 'Show' ? 'show' : 'hide', decidedBy: b, through: [] }];
+      };
+
+      if (!hasUnknown) {
+        // Definite match -- exactly the old single-path behaviour.
+        const res = { leaves: matchLeaves() };
+        memo.set(index, res);
+        return res;
+      }
+
+      // Ambiguous: no condition is false, but at least one is unknown.
+      // A genuinely new branch point -- counted exactly once, here, thanks to
+      // memoization (a repeat visit to this same index returns the cache above
+      // without ever reaching this line again).
+      forkCount++;
+      recordBranchConditions(blockUnknowns);
+      if (forkCount > BRANCH_CAP) { capped = true; return { leaves: [] }; }
+
+      const leavesA = matchLeaves();               // World A
+      if (capped) return { leaves: [] };
+      const worldB = decide(index + 1);             // World B -- shared/memoized
+      if (capped) return { leaves: [] };
+
+      const res = { leaves: leavesA.concat(worldB.leaves) };
+      memo.set(index, res);
+      return res;
+    }
+
+    const top = decide(0);
+
+    if (capped) {
+      return { visibility: 'uncertain', style: freshStyle(), decidedBy: null, accumulated: [],
+               uncertainBecause: branchConditions, branchCapHit: true, styleUncertain: false };
+    }
+
+    const leaves = top.leaves;
+    const visibilities = new Set(leaves.map(l => l.visibility));
+
+    if (visibilities.size === 1) {
+      // Every possible world agrees on show/hide -- decided, no guess made.
+      const styles = leaves.map(styleFromLeaf);
+      const styleUncertain = styles.some(s => !sameStyle(s, styles[0]));
+      const rep = leaves[0];
+      return { visibility: rep.visibility, style: styles[0], decidedBy: rep.decidedBy,
+               accumulated: rep.through, uncertainBecause: [], branchCapHit: false,
+               styleUncertain };
+    }
+
+    // The possible worlds genuinely disagree -- not knowable. Never guess past it.
+    return { visibility: 'uncertain', style: freshStyle(), decidedBy: null, accumulated: [],
+             uncertainBecause: branchConditions, branchCapHit: false, styleUncertain: false };
   };
 })(window.FC);

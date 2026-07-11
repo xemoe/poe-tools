@@ -503,76 +503,179 @@ FC.test('HasExplicitMod is still uncertain -- the genuinely undecidable set must
   FC.assertEq(o.visibility, 'uncertain', 'HasExplicitMod must remain undecidable -- no mod data exists to decide it');
 });
 
-// --- MEASURED, end-to-end against the real filter (post-fix, design doc commit 4b5baf9) ---
+// --- Two-world (possible-worlds) evaluation (this task, design doc commit 9bf2607) ---
 //
-// Before the fix, L424 ($type->exotic->state $tier->twicecorruptedrare) fired for literally
-// any Rare-rarity item ("TwiceCorrupted True" + "Rarity Rare", no Class/BaseType restriction
-// at all) because TwiceCorrupted was undecidable -- poisoning 1117 of 1170 items (95.5%) to
-// 'uncertain' before any real rule was ever reached (see the prior revision of this file /
-// task-4-report.md for the original measurement). The fix pins TwiceCorrupted from context and
-// enforces corrupted === false => twiceCorrupted === false in the engine, so at the default
-// context (not corrupted) that condition now evaluates false and the block is skipped, not
-// uncertain -- exactly like any other non-matching block.
+// "unknown must not be contagious -- explore both worlds." A block whose match
+// hinges on an unknown condition (no condition definitely false, at least one
+// unknown) has exactly two possible worlds: it matches, or it doesn't. Both
+// are explored; if they agree on show/hide, that is DECIDED with no guess
+// made. If they disagree, the outcome is genuinely 'uncertain' -- not because
+// the engine gave up at the first ambiguity, but because it looked all the
+// way through and found two live, disagreeing possibilities.
 //
-// Re-measuring end-to-end (full, unsliced block list) with the same hand-built stand-in used
-// throughout this suite -- a generic Rare ring with no BaseType-specific tier of its own,
-// exactly the shape needed to exercise a pure Class+AreaLevel rule -- confirms L424 no longer
-// pre-empts it. But it is STILL not decided by the endgame hide layer ($tier->raresendgame,
-// L2251) end-to-end: two OTHER, earlier, legitimate honest-unknowns stand in the way, neither
-// of them new and neither of them weakened by this fix --
-//   - AreaLevel 82: L630 ($tier->tinyrares, a decorator), gated on `Width <= 2` / `Height 1`.
-//     Both are genuinely undecidable (this task's own "do NOT weaken" list) and untouched.
-//   - AreaLevel 30: L1889 ($type->special->alwaysshow), gated on `AlwaysShow True`, which this
-//     task's fix deliberately leaves undecidable (see evaluator.js's UNDECIDABLE comment).
-// Measured separately (see task-4-report.md): across the REAL 1170-item pool -- every item has
-// a concrete name derived from the filters' own BaseType conditions -- NEITHER L630 NOR L2251
-// ever actually decides a single real item (0 hits for both). Every real item is decided by an
-// earlier, BaseType-specific tier block first. This golden documents a synthetic-item mechanism
-// limit, not a defect in the tool's real, measured usefulness -- see the counts golden below
-// for that.
-FC.golden('a generic Rare Iron Ring (no dedicated BaseType tier) end-to-end: the fixed L424 gate no longer pre-empts it, but different, untouched, genuinely-undecidable rules still do', (text) => {
+// Measured motivation (see evaluator.js's BRANCH_CAP comment and the report):
+// under the OLD single-path evaluator, a single early rule with no BaseType
+// at all (0.5/POE2_0_0_5.filter:282, `Class == "Instance Local Items" "Quest
+// Items"`) trapped 560 of 1170 items -- including effectively every named
+// unique base -- into 'uncertain' the instant it "might match", even though
+// for most of them the REST of the filter would show them too either way.
+
+FC.test('two-world: a might-match Show block followed by a definite Show decides show, not uncertain', () => {
+  const { blocks } = FC.parseFilter(
+    'Show\n\tClass == "Currency"\nShow\n\tBaseType == "X"\n'
+  );
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+  const o = FC.evaluate(blocks, item, EVAL_CTX);
+  FC.assertEq(o.visibility, 'show', 'World A (the ambiguous Class block matches) and World B (it does not, falls through to the definite Show) both show it -- decided, no guess about Class');
+  FC.assertEq(o.uncertainBecause, [], 'nothing to explain -- no guess was made');
+});
+
+FC.test('two-world: a might-match Hide block followed by a definite Hide decides hide, not uncertain', () => {
+  const { blocks } = FC.parseFilter(
+    'Hide\n\tClass == "Currency"\nHide\n\tBaseType == "X"\n'
+  );
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+  const o = FC.evaluate(blocks, item, EVAL_CTX);
+  FC.assertEq(o.visibility, 'hide', 'both worlds hide -- decided, no guess about Class');
+});
+
+FC.test('two-world: a might-match Show block followed by a definite Hide DISAGREE -- genuinely uncertain', () => {
+  const { blocks } = FC.parseFilter(
+    'Show\n\tClass == "Currency"\nHide\n\tBaseType == "X"\n'
+  );
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+  const o = FC.evaluate(blocks, item, EVAL_CTX);
+  FC.assertEq(o.visibility, 'uncertain', 'World A shows it, World B hides it -- the worlds truly disagree');
+  FC.assertEq(o.uncertainBecause[0].keyword, 'Class', 'the branching condition is recorded');
+});
+
+FC.test('two-world: worlds agree on visibility but the might-match block changes styling -> decided, styleUncertain true', () => {
+  const { blocks } = FC.parseFilter(
+    'Show\n\tClass == "Currency"\n\tSetFontSize 45\n\tContinue\nShow\n\tBaseType == "X"\n'
+  );
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+  const o = FC.evaluate(blocks, item, EVAL_CTX);
+  FC.assertEq(o.visibility, 'show', 'both worlds show it');
+  FC.assertEq(o.uncertainBecause, [], 'visibility itself required no guess');
+  FC.assertTrue(o.styleUncertain, 'World A applied SetFontSize 45 on the way, World B skipped straight past it -- the two worlds style it differently even though they agree on show/hide');
+});
+
+FC.test('two-world: exceeding the branch cap yields uncertain with branchCapHit, not a silently truncated guess', () => {
+  // Synthetic: a long chain of ambiguous Continue blocks, each with an
+  // undecidable HasExplicitMod condition, so the search keeps branching
+  // (memoized, so this is cheap) well past BRANCH_CAP (16) distinct fork
+  // points before it could ever reach a real decision.
+  let text = '';
+  for (let i = 0; i < 20; i++) text += 'Show\n\tBaseType == "X"\n\tHasExplicitMod >=1 "a"\n\tContinue\n';
   const { blocks } = FC.parseFilter(text);
-  const item = { name: 'Iron Ring', classCandidates: ['Rings'], isPattern: false };
-
-  const maps = FC.evaluate(blocks, item, { ...FC.DEFAULT_CONTEXT, areaLevel: 82 });
-  FC.assertEq(maps.visibility, 'uncertain', 'no longer pre-empted by TwiceCorrupted (fixed), but Width/Height (genuinely undecidable, untouched) still gate it first');
-  FC.assertEq(maps.decidedBy.line, 630, 'decided by the tinyrares decorator (Width/Height), not the fixed twicecorruptedrare gate, and raresendgame is never reached');
-  FC.assertTrue(maps.uncertainBecause.every(c => c.keyword === 'Width' || c.keyword === 'Height'),
-    'uncertain strictly because of Width/Height, never because of TwiceCorrupted');
-
-  const lvl = FC.evaluate(blocks, item, { ...FC.DEFAULT_CONTEXT, areaLevel: 30 });
-  FC.assertEq(lvl.visibility, 'uncertain', 'a different rule decides it while levelling');
-  FC.assertEq(lvl.decidedBy.line, 1889, 'decided by the AlwaysShow directive, deliberately left undecidable by this fix');
-  FC.assertTrue(!lvl.decidedBy.tag || lvl.decidedBy.tag.tier !== 'raresendgame', 'still not decided by the endgame hide layer while levelling, as expected');
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+  const o = FC.evaluate(blocks, item, EVAL_CTX);
+  FC.assertEq(o.visibility, 'uncertain', 'branch cap exceeded -- report uncertain, never a guessed answer');
+  FC.assertTrue(o.branchCapHit, 'branchCapHit must be set so the caller knows this was a resource limit, not a genuine full-exploration verdict');
 });
 
-// Confirms the Class+AreaLevel MECHANISM ITSELF directly against the real filter's own rule
-// text, sliced to isolate it from every earlier section (L424, L630, L1889 included) -- the
-// only way to demonstrate it decides Iron Ring at all, since (as measured above and in
-// task-4-report.md) it is architecturally unreachable end-to-end for a generic, BaseType-less
-// item. Kept as an independent regression check -- it passed before this fix too (it never
-// included L424), and still passes after.
-FC.golden('the real L2251 Class+AreaLevel gate decides Iron Ring exactly as designed, confirmed in isolation from the earlier sections', (text) => {
-  const { blocks: allBlocks } = FC.parseFilter(text);
-  const blocks = allBlocks.filter(b => b.line >= 2200);   // just above L2251, past the earlier noise
-  const item = { name: 'Iron Ring', classCandidates: ['Rings'], isPattern: false };
-  const base = { ...FC.DEFAULT_CONTEXT, areaLevel: 82 };
-
-  const maps = FC.evaluate(blocks, item, base);
-  FC.assertEq(maps.visibility, 'hide', 'a Rare ring is hidden in maps once the earlier gate is out of the way');
-  FC.assertEq(maps.decidedBy.tag.tier, 'raresendgame', 'decided by the endgame rare hide layer');
-
-  const lvl = FC.evaluate(blocks, item, { ...base, areaLevel: 30 });
-  FC.assertTrue(!lvl.decidedBy || !lvl.decidedBy.tag || lvl.decidedBy.tag.tier !== 'raresendgame',
-    'the endgame layer must NOT decide it while levelling');
+FC.test('two-world: HasExplicitMod ambiguity that leads to a real disagreement is still uncertain, never guessed', () => {
+  const { blocks } = FC.parseFilter(
+    'Show\n\tBaseType == "X"\n\tHasExplicitMod >=1 "a"\nHide\n\tBaseType == "X"\n'
+  );
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+  const o = FC.evaluate(blocks, item, EVAL_CTX);
+  FC.assertEq(o.visibility, 'uncertain', 'World A (assume HasExplicitMod true) shows it, World B (assume false, fall through) hides it -- genuinely undecidable, the genuinely-undecidable set is not weakened by exploring both worlds');
+  FC.assertEq(o.uncertainBecause[0].keyword, 'HasExplicitMod', 'reason recorded');
 });
 
-// The headline requirement: Divine Orb must decide, not come back uncertain, at the default
-// endgame context. Before the fix it was pre-empted by the same L424 gate as Iron Ring above
-// (TwiceCorrupted undecidable, Rarity Rare matched); now that gate is skipped (corrupted is
-// false by default) and the walk reaches the real currency block, whose Class tri-state
-// decides 'show' -- exactly Task 3's classCandidates design working end-to-end, not just in
-// isolation.
+FC.test('FC.BRANCH_CAP is exposed and is exactly 16, per the design doc', () => {
+  FC.assertEq(FC.BRANCH_CAP, 16, 'the design doc specifies a cap of 16 unknown branch points explored per item');
+});
+
+// --- MEASURED, end-to-end against the real filter (post-two-world-fix, design doc commit 9bf2607) ---
+//
+// THE HEADLINE CASE the fix exists for: a real named unique base, evaluated at
+// Rarity: Unique (the only rarity at which "how does the filter treat this
+// unique" is a meaningful question -- these BaseType names are shared with
+// their non-unique gear base, so Rarity: Rare would ask a different, unrelated
+// question about the same name). Measured against ALL 379 distinct BaseType
+// names appearing in an enabled $type->uniques block: under the OLD
+// single-path evaluator only 5/379 decided (the rest trapped the instant L282
+// -- Class unknown, no BaseType at all -- "might matched"). Under the NEW
+// two-world evaluator, 88/379 decide. The remaining 291 are NOT a residual
+// bug: every one of them is a base whose OWN real uniques tier is itself a
+// Hide block (L3961 $tier->t3 / L3973 $tier->hideable) -- so World A (L282
+// might show it, Class unknown) and World B (its own real tier hides it)
+// GENUINELY disagree, and 'uncertain' is the honest answer, not a cop-out.
+// Verified precisely: of the 291 still-uncertain names, 291/291 have a
+// Hide-only own tier, and 0/88 decided names disagree with their own tier.
+FC.golden('a real unique base (named in a Show-tier $type->uniques block) is DECIDED, not uncertain, once both worlds are explored', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks]);
+  const ctx = { ...FC.DEFAULT_CONTEXT, rarity: 'Unique' };
+
+  // Abyss Tablet and Grand Spear are named in the enabled $type->uniques
+  // $tier->t1 Show block (0.5/POE2_0_0_5.filter:3791) and have
+  // classCandidates: null (no Class-bearing block ever names them) --
+  // exactly the shape that used to be trapped uncertain by L282 alone.
+  // Emerald is ALSO in that same t1 block but has a resolved singleton
+  // classCandidates (['Jewels'], via its own dedicated jewels rule) -- kept
+  // here to show the fix works for both the null-class and resolved-class
+  // cases of the same "named in a uniques block" shape.
+  const expectedClassCandidates = { 'Abyss Tablet': null, 'Grand Spear': null, Emerald: ['Jewels'] };
+  for (const name of Object.keys(expectedClassCandidates)) {
+    const it = items.find(i => i.name === name);
+    FC.assertTrue(!!it, `${name} must be in the derived item set`);
+    FC.assertEq(it.classCandidates, expectedClassCandidates[name], `${name} classCandidates as measured`);
+    const o = FC.evaluate(blocks, it, ctx);
+    FC.assertEq(o.visibility, 'show',
+      `${name}: World A (L282, Class unknown, might show it) and World B (falls through to its own real t1 tier, L3791, which also shows it) AGREE -- decided, no guess about its true class`);
+  }
+});
+
+// The complementary, equally-important half of the same measurement: a real
+// unique base whose own tier HIDES it must still come back uncertain -- this
+// proves the fix distinguishes genuine agreement from genuine disagreement,
+// rather than just optimistically assuming 'show' whenever an early rule
+// might fire. 'Giant Maul' is named only in the Hide $tier->t3 block
+// (0.5/POE2_0_0_5.filter:3961).
+FC.golden('a real unique base whose own tier HIDES it stays honestly uncertain (worlds genuinely disagree), not optimistically shown', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks]);
+  const giantMaul = items.find(i => i.name === 'Giant Maul');
+  FC.assertTrue(!!giantMaul, 'Giant Maul must be in the derived item set');
+  const o = FC.evaluate(blocks, giantMaul, { ...FC.DEFAULT_CONTEXT, rarity: 'Unique' });
+  FC.assertEq(o.visibility, 'uncertain',
+    'World A (L282 might show it) and World B (its own real t3 tier, L3961, Hides it) genuinely disagree -- this must stay uncertain, not default to show');
+  FC.assertEq(o.branchCapHit, false, 'a real disagreement, not a resource limit');
+});
+
+// Measures the headline number precisely, across the WHOLE real 379-name set
+// (not just the 3 hand-picked examples above), and pins it as a regression
+// guard: the fix must not merely work on cherry-picked items.
+FC.golden('across all 379 real unique-tagged BaseType names, the two-world fix raises decided answers from a handful to a real fraction (pinned, not just improved)', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks]);
+  const ctx = { ...FC.DEFAULT_CONTEXT, rarity: 'Unique' };
+
+  const uniqueNames = new Set();
+  for (const b of blocks) {
+    if (!b.enabled || !b.tag || b.tag.type !== 'uniques') continue;
+    for (const c of b.conditions) if (c.keyword === 'BaseType' && c.op === '==') for (const v of c.values) uniqueNames.add(v);
+  }
+  FC.assertEq(uniqueNames.size, 379, 'distinct BaseType names named in an enabled $type->uniques block');
+
+  let decided = 0, uncertain = 0;
+  for (const name of uniqueNames) {
+    const it = items.find(i => i.name === name);
+    if (!it) continue;
+    const v = FC.evaluate(blocks, it, ctx).visibility;
+    if (v === 'uncertain') uncertain++; else decided++;
+  }
+  FC.assertEq({ decided, uncertain }, { decided: 88, uncertain: 291 }, 'decided/uncertain split across every real named unique base at Rarity: Unique');
+  console.log('unique-base decided/uncertain split (Rarity: Unique)', { decided, uncertain, total: uniqueNames.size });
+});
+
+// Divine Orb was already decided before this task (its classCandidates never
+// overlap any ambiguous Class-gated block on its path, so it never forks at
+// all) -- kept as a regression guard that the two-world rewrite didn't
+// disturb the zero-ambiguity fast path.
 FC.golden("Divine Orb decides 'show' end-to-end at the default endgame context -- no longer uncertain", (text) => {
   const { blocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([blocks]);
@@ -583,10 +686,10 @@ FC.golden("Divine Orb decides 'show' end-to-end at the default endgame context -
   const o = FC.evaluate(blocks, divineOrb, EVAL_CTX);
   FC.assertEq(o.visibility, 'show', 'Divine Orb must decide, not uncertain');
   FC.assertEq(o.decidedBy.tag.type, 'currency', 'decided by the real currency tier block');
+  FC.assertEq(o.styleUncertain, false, 'zero ambiguity on this path -- style is fully determined too');
 });
 
-// Kept as an independent regression check on the Class mechanism alone (unaffected by this
-// task's fix either way, since the sliced range never included L424).
+// Kept as an independent regression check on the Class mechanism alone.
 FC.golden('isolated confirmation: Divine Orb decides true against the real currency block (Task 3 design goal)', (text) => {
   const { blocks: allBlocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([allBlocks]);
@@ -597,31 +700,102 @@ FC.golden('isolated confirmation: Divine Orb decides true against the real curre
   FC.assertEq(o.decidedBy.tag.type, 'currency', 'decided by the real currency tier block');
 });
 
-// Regression guard for the headline "is this tool useful or drowning in non-answers" measure
-// (task-4 verification requirement), RE-MEASURED after the fix. Before: show 52 / hide 1 /
-// uncertain 1117 (95.5% uncertain -- the tool showed almost nothing). After: uncertain drops to
-// 566 (48.4%) -- no longer the overwhelming majority, and the remaining uncertain items are
-// honestly, unavoidably uncertain, not a new poison rule:
-//   - 560 of 566 are decided by L282 ($type->questlikeexception $tier->questitems,
-//     `Class == "Instance Local Items" "Quest Items"`, no BaseType restriction at all). Every
-//     item whose classCandidates is null (no Class-bearing block in the filter names it,
-//     Task 3's own case 5/"no evidence" rule) hits Class -> 'unknown' here. This is NOT a new
-//     defect: it is the same honest tri-state Class design from Task 3, correctly refusing to
-//     guess a class with zero evidence -- fixing it would need an external item database,
-//     explicitly out of scope (design doc "Out of scope").
-//   - The remaining 6 are pattern-items hitting an exact `BaseType == "Gold"` (L194) -- BaseType
-//     against a pattern item is unconditionally 'unknown' per this task's own explicit
-//     instruction ("Do NOT weaken these"), regardless of how implausible the match looks.
-// See task-4-report.md for the full breakdown.
-FC.golden('endgame show/hide/uncertain counts are pinned against the real filter (regression guard, re-measured after the fix)', (text) => {
+// A generic Rare ring stand-in (no dedicated BaseType tier of its own -- same
+// hand-built shape used throughout this suite since task 4). MEASURED, not
+// assumed: at AreaLevel 82 it is STILL genuinely 'uncertain' end-to-end after
+// the two-world fix, but the reason has fundamentally changed shape --
+//   - it is NOT a cap artifact (branchCapHit: false) and NOT because the
+//     search "gave up" at the first ambiguity.
+//   - it is a REAL disagreement between (a) several early rules whose only
+//     gate is the genuinely-undecidable UnidentifiedItemTier plus the
+//     AlwaysShow directive (0.5/POE2_0_0_5.filter:1165, 1178, 1889 -- all
+//     "Show", no Continue, no AreaLevel restriction) and (b) the endgame rare
+//     hide layer ($tier->raresendgame, L2251) which WOULD hide it. Some
+//     worlds show it, some hide it -- a genuine disagreement, not a guess.
+// Confirmed separately (see the report) that L2251 and L630 still decide
+// ZERO of the real 1170 items end-to-end for the same underlying reason: a
+// UnidentifiedItemTier-gated Show rule (or AlwaysShow) sits in front of them
+// for every equipment class that lacks its own earlier concrete tier. This is
+// an honest structural fact about the filter, not a defect in the fix -- the
+// isolated test below confirms the Class+AreaLevel mechanism itself is sound.
+FC.golden('a generic Rare Iron Ring stand-in end-to-end: genuinely uncertain (two live, disagreeing worlds), never a cap artifact', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const item = { name: 'Iron Ring', classCandidates: ['Rings'], isPattern: false };
+
+  const maps = FC.evaluate(blocks, item, { ...FC.DEFAULT_CONTEXT, areaLevel: 82 });
+  FC.assertEq(maps.visibility, 'uncertain', 'a genuine disagreement between early Show-only-if-AlwaysShow/UnidentifiedItemTier rules and the eventual endgame hide layer');
+  FC.assertEq(maps.branchCapHit, false, 'a real disagreement, not a resource limit -- only 5 fork points are involved, well under the cap of 16');
+  FC.assertTrue(maps.uncertainBecause.some(c => c.keyword === 'AlwaysShow'), 'AlwaysShow is one of the branching conditions');
+  FC.assertTrue(maps.uncertainBecause.some(c => c.keyword === 'UnidentifiedItemTier'), 'UnidentifiedItemTier is one of the branching conditions');
+
+  const lvl = FC.evaluate(blocks, item, { ...FC.DEFAULT_CONTEXT, areaLevel: 30 });
+  FC.assertEq(lvl.visibility, 'show', 'while levelling, AreaLevel < 65 takes the endgame hide layer itself out of play entirely -- World A (AlwaysShow true) and World B (falls through with nothing left to hide it) now AGREE: show');
+  FC.assertEq(lvl.styleUncertain, true, 'both worlds show it, but style still differs between them (the AlwaysShow block\'s own styling vs falling through with none) -- decided visibility, undetermined style');
+});
+
+// Confirms the Class+AreaLevel MECHANISM ITSELF directly against the real filter's own rule
+// text, sliced to isolate it from every earlier section (L630, L1165, L1178, L1889 included)
+// -- the only way to demonstrate it decides Iron Ring at all, since (as measured above) it is
+// architecturally unreachable end-to-end for a generic, BaseType-less item: every equipment
+// class has an earlier UnidentifiedItemTier-gated Show rule or the AlwaysShow directive sitting
+// in front of it. Kept as an independent regression check.
+FC.golden('the real L2251 Class+AreaLevel gate decides Iron Ring exactly as designed, confirmed in isolation from the earlier sections', (text) => {
+  const { blocks: allBlocks } = FC.parseFilter(text);
+  const blocks = allBlocks.filter(b => b.line >= 2200);   // just above L2251, past the earlier noise
+  const item = { name: 'Iron Ring', classCandidates: ['Rings'], isPattern: false };
+  const base = { ...FC.DEFAULT_CONTEXT, areaLevel: 82 };
+
+  const maps = FC.evaluate(blocks, item, base);
+  FC.assertEq(maps.visibility, 'hide', 'a Rare ring is hidden in maps once the earlier gates are out of the way');
+  FC.assertEq(maps.decidedBy.tag.tier, 'raresendgame', 'decided by the endgame rare hide layer');
+
+  const lvl = FC.evaluate(blocks, item, { ...base, areaLevel: 30 });
+  FC.assertTrue(!lvl.decidedBy || !lvl.decidedBy.tag || lvl.decidedBy.tag.tier !== 'raresendgame',
+    'the endgame layer must NOT decide it while levelling');
+});
+
+// Regression guard for the headline "is this tool useful or drowning in non-answers" measure,
+// RE-MEASURED after the two-world fix. Before (single-path evaluator): show 384 / hide 220 /
+// uncertain 566. After (two-world): show 388 / hide 220 / uncertain 562 -- every one of the 551
+// items with ANY class evidence (singleCandidate + multiCandidate) now decides with ZERO
+// uncertain among them (verified separately); the remaining 562 uncertain are exclusively among
+// the 619 classCandidates:null items, and are honest, irreducible disagreements -- NOT a residual
+// single poison rule. 466 of the 562 hit the 16-branch cap (branchCapHit: true) because a
+// classCandidates:null item is ambiguous at essentially every Class-gated block in the file (~24
+// of them are reachable, confirmed by direct measurement) -- more than the cap allows to explore
+// honestly, so the tool correctly declines to guess rather than pretend a truncated search is a
+// full answer. The other 96 resolve within the cap to a genuine, confirmed disagreement (see the
+// unique-base measurement above for the clearest example of this: a real unique base whose own
+// tier Hides it disagrees with the early quest-exception rule that might show it). See the
+// report for the full breakdown.
+FC.golden('endgame show/hide/uncertain counts are pinned against the real filter (regression guard, re-measured after the two-world fix)', (text) => {
   const { blocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([blocks]);
-  let show = 0, hide = 0, uncertain = 0;
+  let show = 0, hide = 0, uncertain = 0, branchCapHit = 0, styleUncertain = 0;
   for (const item of items) {
-    const v = FC.evaluate(blocks, item, EVAL_CTX).visibility;
-    if (v === 'show') show++; else if (v === 'hide') hide++; else uncertain++;
+    const o = FC.evaluate(blocks, item, EVAL_CTX);
+    if (o.visibility === 'show') show++; else if (o.visibility === 'hide') hide++; else uncertain++;
+    if (o.branchCapHit) branchCapHit++;
+    if (o.styleUncertain) styleUncertain++;
   }
   FC.assertEq(items.length, 1170, 'total derived items');
-  FC.assertEq({ show, hide, uncertain }, { show: 384, hide: 220, uncertain: 566 }, 'endgame (Rarity Rare) visibility counts');
-  console.log('endgame visibility counts', { total: items.length, show, hide, uncertain });   // surfaced in the UI too
+  FC.assertEq({ show, hide, uncertain }, { show: 388, hide: 220, uncertain: 562 }, 'endgame (Rarity Rare) visibility counts');
+  FC.assertEq(branchCapHit, 466, 'items whose search exceeded the 16-branch cap -- reported honestly, not silently truncated');
+  console.log('endgame visibility counts', { total: items.length, show, hide, uncertain, branchCapHit, styleUncertain });   // surfaced in the UI too
+});
+
+// Every item with ANY class evidence at all (classCandidates non-null) now decides cleanly --
+// the two-world fix's effect is concentrated exactly where the design doc predicted (the
+// classCandidates:null population), not spread unpredictably across the whole item pool.
+FC.golden('every item with resolved classCandidates (singleton or multi) decides cleanly -- zero uncertain among them', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks]);
+  let resolvedShow = 0, resolvedHide = 0, resolvedUncertain = 0;
+  for (const item of items) {
+    if (!item.classCandidates) continue;
+    const v = FC.evaluate(blocks, item, EVAL_CTX).visibility;
+    if (v === 'show') resolvedShow++; else if (v === 'hide') resolvedHide++; else resolvedUncertain++;
+  }
+  FC.assertEq(resolvedUncertain, 0, 'no item with class evidence should remain uncertain at the default endgame context');
+  FC.assertEq(resolvedShow + resolvedHide, 551, 'matches the 269 singleCandidate + 282 multiCandidate coverage from Task 3');
 });
