@@ -1338,6 +1338,7 @@ FC.golden('ACCEPTANCE TEST: the real filter vs a SEPARATE PARSE of itself yields
   FC.assertEq(r.buckets.onlyTheirsShows.length, 0, 'a filter must never be reported as showing something it, itself, hides');
   FC.assertEq(r.buckets.onlyMineShows.length, 0, 'same, the other direction');
   FC.assertEq(r.buckets.bothShowDiffer.length, 0, 'a filter cannot style-differ from itself');
+  FC.assertEq(r.buckets.bothHideSoundDiffer.length, 0, 'nor SOUND different from itself on the items it hides');
   FC.assertEq(r.buckets.uncertain.length, 0,
     'ZERO uncertain, ON THE REAL CODE PATH -- this read 6 (the pattern-items) before the fix, and the ' +
     'old acceptance test never saw it because it passed the same array twice');
@@ -1419,6 +1420,12 @@ FC.golden('same-world self-comparison bucket counts are pinned against the real 
     onlyTheirsShows: 0,
     onlyMineShows: 0,
     bothShowDiffer: 0,
+    // NEW BUCKET (final fix round): a hide/hide pair whose DROP SOUND differs.
+    // Zero here, as it must be -- a filter cannot sound different from itself.
+    // Its whole reason for existing is the regression golden further down, where
+    // deleting the real filter's 9 `DisableDropSound True` lines used to be
+    // reported as ZERO differences of any kind.
+    bothHideSoundDiffer: 0,
     bothShowSame: 388,
     bothHide: 220,
     agreeVisibilityUnknown: 562,
@@ -2261,4 +2268,317 @@ FC.golden('REGRESSION 6 (real filter): rewriting all 123 RGB colour lines to exp
   FC.assertEq(r.buckets.bothShowDiffer.length, 0,
     'ZERO fabricated style differences -- `255 0 0` and `255 0 0 255` are the same colour in game');
   FC.assertEq(r.buckets.onlyMineShows.length + r.buckets.onlyTheirsShows.length, 0, 'and no visibility differences either');
+});
+
+// ---------------------------------------------------------------------------
+// FINAL FIX ROUND -- "A HIDDEN ITEM IS NOT A SILENT ITEM"
+//
+// The fix that (correctly) stopped comparing a hidden item's VISUAL style went
+// ONE FIELD too far: it discarded the WHOLE style object on a hide/hide pair, and
+// `disableDropSound` is AUDIBLE. The player hears an item land -- or does not --
+// whether or not its label is ever drawn, and silencing hidden trash is the
+// directive's entire purpose. All 9 of the real filter's active `DisableDropSound
+// True` lines sit on ENABLED HIDE BLOCKS (L1919, 2258, 3318, 4347, 4357, 4367,
+// 4377, 4387, 5154) and nowhere else -- so the only place the directive can matter
+// at all was exactly the place the comparator had gone deaf.
+// ---------------------------------------------------------------------------
+
+FC.test('THE BLOCKER, in miniature: both filters HIDE it, but only one silences the drop sound -> a reported DIFFERENCE, never bothHide', () => {
+  const A = FC.parseFilter('Hide\n\tBaseType == "Gold"\n\tSetFontSize 18\n\tDisableDropSound True\n').blocks;
+  const B = FC.parseFilter('Hide\n\tBaseType == "Gold"\n\tSetFontSize 18\n').blocks;
+  const r = FC.compare(A, B, [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);
+
+  FC.assertEq(r.rows[0].bucket, 'bothHideSoundDiffer',
+    'the item is drawn by neither filter, but one of them silences the drop *thud* and the other does not -- the player HEARS that');
+  FC.assertEq(r.buckets.bothHide.length, 0, 'it must NOT be swallowed as "both hide it, no difference" -- that was the bug');
+  FC.assertEq(r.buckets.bothShowDiffer.length, 0,
+    'and it must NOT be labelled "Both show it, styled differently" either -- NEITHER filter shows it');
+  FC.assertEq(r.totals.mineShown, 0, 'a hidden item is still not a shown item');
+  FC.assertEq(r.totals.theirsShown, 0, 'same, the other side');
+  FC.assertEq(r.rows[0].mineVisibility, 'hide', 'and the visibility is decided, and it is hide');
+  FC.assertEq(r.rows[0].a.style.disableDropSound, true, 'mine silences it');
+  FC.assertEq(r.rows[0].b.style.disableDropSound, false, 'theirs does not -- this is the whole difference');
+});
+
+// THE OTHER HALF OF THE SAME CLAIM, and the one that must not regress: a hidden
+// item's VISUAL styling is still invisible in game, so a hide/hide pair differing
+// only in SetFontSize / SetTextColor / MinimapIcon / PlayEffect still collapses to
+// `bothHide`. The fix compares exactly ONE field, the audible one -- it does not
+// quietly reinstate whole-style comparison for hidden items through the back door.
+FC.test('and the hide/hide collapse is intact: a VISUAL-only style difference on a hidden item is still bothHide', () => {
+  const mk = size => 'Hide\n\tBaseType == "Gold"\n\tSetFontSize ' + size +
+                     '\n\tSetTextColor 0 0 0 255\n\tMinimapIcon 1 Red Circle\n\tPlayEffect Red Temp\n\tDisableDropSound True\n';
+  const A = FC.parseFilter(mk(40)).blocks;
+  const B = FC.parseFilter(mk(45)).blocks;
+  const r = FC.compare(A, B, [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'bothHide',
+    'font size, colour, minimap icon and beam are all invisible on a hidden item -- and both sides silence the drop sound identically');
+  FC.assertEq(r.buckets.bothHideSoundDiffer.length, 0, 'the new bucket must not fire when the SOUND is the same');
+  FC.assertEq(r.buckets.bothShowDiffer.length, 0, 'and still nothing may be headlined as "both show, styled differently"');
+});
+
+// The drop-sound comparison MUST respect `styleUncertain`, exactly like the visual
+// style comparison does. The hide/hide branch used to return BEFORE the
+// styleUncertain guard, jumping straight over it -- harmless while the whole style
+// was discarded, and unsound the moment one field of it is compared. An UNPINNED
+// disableDropSound must not be asserted EQUAL any more than an unpinned colour may
+// be: the two canonical styles agree here PRECISELY BECAUSE both walks skipped the
+// same unreadable block.
+FC.test('an UNPINNED drop sound on a hide/hide pair is uncertain -- never asserted equal, never asserted different', () => {
+  // The DisableDropSound sits behind a line this engine cannot read, so the
+  // canonical style walk skips the block on BOTH sides and both land on
+  // disableDropSound:false -- an agreement that proves nothing.
+  const mk = n => 'Hide\n\tBaseType == "Gold"\n\tHasImplicitMod >= ' + n + '\n\tDisableDropSound True\n\tContinue\n' +
+                  'Hide\n\tBaseType == "Gold"\n';
+  const A = FC.parseFilter(mk(6)).blocks;
+  const B = FC.parseFilter(mk(1)).blocks;
+  const r = FC.compare(A, B, [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);
+  const row = r.rows[0];
+
+  FC.assertTrue(row.a.styleUncertain && row.b.styleUncertain, 'both canonical walks stepped over the unreadable block');
+  FC.assertEq(row.a.style.disableDropSound, row.b.style.disableDropSound,
+    'and so both landed on the IDENTICAL canonical drop-sound state -- which is exactly why concluding agreement from it is unsound');
+  FC.assertEq(row.bucket, 'uncertain', 'so the row is honestly uncertain');
+  FC.assertEq(r.buckets.bothHide.length, 0, 'never a claim that the two agree');
+  FC.assertEq(r.buckets.bothHideSoundDiffer.length, 0, 'and never a claim that they differ, either -- we do not know');
+});
+
+// A drop-sound difference in ONE world and agreement in another is not a
+// difference and not an agreement: it is `uncertain`. (The new bucket is a member
+// of DIFF_BUCKETS, so it obeys exactly the same "a difference alongside any
+// agreement forces uncertain" rule as every other difference.)
+FC.test('a drop-sound difference in only SOME worlds is uncertain -- the new bucket is a real difference, not a special case', () => {
+  // In the "Currency" world, A's Hide block fires and silences the drop sound;
+  // B has no such block. In the sentinel world neither fires and they agree.
+  const A = FC.parseFilter('Hide\n\tClass == "Currency"\n\tDisableDropSound True\nHide\n\tBaseType == "Widget"\n').blocks;
+  const B = FC.parseFilter('Hide\n\tClass == "Currency"\nHide\n\tBaseType == "Widget"\n').blocks;
+  const r = FC.compare(A, B, [{ name: 'Widget', classCandidates: null, isPattern: false }], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'uncertain',
+    'the worlds disagree about whether a difference exists at all -- honestly uncertain, never quietly averaged into agreement');
+  FC.assertEq(r.buckets.bothHide.length, 0, 'not filed as agreement');
+  FC.assertEq(r.buckets.bothHideSoundDiffer.length, 0, 'and not asserted as a difference either');
+});
+
+// MINOR 1. `PlayAlertSound` / `PlayAlertSoundPositional` and `CustomAlertSound` /
+// `CustomAlertSoundOptional` were COLLAPSED onto the same style field, dropping
+// the distinguishing flag: `PlayAlertSound 5 300` and `PlayAlertSoundPositional 5
+// 300` produced the IDENTICAL style object and compared as `bothShowSame`. Two
+// filters that genuinely SOUND different, reported identical. The same mistake as
+// the blocker above -- an audible difference discarded -- on the SHOW path. No
+// live impact on the real filter (4x plain PlayAlertSound only), but this tool
+// exists to compare against OTHER authors' filters.
+FC.test('MINOR 1: PlayAlertSound vs PlayAlertSoundPositional is a DIFFERENCE, not bothShowSame', () => {
+  const A = FC.parseFilter('Show\n\tBaseType == "Gold"\n\tPlayAlertSound 5 300\n').blocks;
+  const B = FC.parseFilter('Show\n\tBaseType == "Gold"\n\tPlayAlertSoundPositional 5 300\n').blocks;
+  const r = FC.compare(A, B, [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'bothShowDiffer',
+    'positional audio follows the drop\'s location in the world; the plain form does not -- these are two different sounds');
+  FC.assertEq(r.buckets.bothShowSame.length, 0, 'and they must NOT be reported as identical treatment');
+  FC.assertEq(r.rows[0].a.style.builtinSound.positional, false, 'the flag is preserved, not dropped');
+  FC.assertEq(r.rows[0].b.style.builtinSound.positional, true, 'on both sides');
+});
+
+FC.test('MINOR 1: CustomAlertSound vs CustomAlertSoundOptional is a DIFFERENCE, not bothShowSame', () => {
+  const A = FC.parseFilter('Show\n\tBaseType == "Gold"\n\tCustomAlertSound "s.mp3" 300\n').blocks;
+  const B = FC.parseFilter('Show\n\tBaseType == "Gold"\n\tCustomAlertSoundOptional "s.mp3" 300\n').blocks;
+  const r = FC.compare(A, B, [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'bothShowDiffer', 'the Optional form degrades to silence when the file is missing -- not the same directive');
+  FC.assertEq(r.buckets.bothShowSame.length, 0, 'never reported as identical treatment');
+  FC.assertEq(r.rows[0].a.style.sound.optional, false, 'the flag is preserved');
+  FC.assertEq(r.rows[0].b.style.sound.optional, true, 'on both sides');
+});
+
+FC.test('MINOR 1: the SAME sound directive, written the same way, is still no difference (the fix must not fabricate one)', () => {
+  const mk = () => 'Show\n\tBaseType == "Gold"\n\tPlayAlertSoundPositional 5 300\n\tCustomAlertSoundOptional "s.mp3" 200\n';
+  const r = FC.compare(FC.parseFilter(mk()).blocks, FC.parseFilter(mk()).blocks,
+                       [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'bothShowSame', 'identical directives, identical sound -- no fabricated difference');
+});
+
+// MINOR 3. `reachableFacts`' `seen` Set was keyed on the BARE fact key, so the two
+// fact dimensions -- which live in deliberately SEPARATE item slots so they can
+// never be conflated -- shared one namespace here. Both key shapes are
+// `op + '|' + values` (FC.hasExplicitModKey / FC.baseTypeKey), so a
+// `HasExplicitMod "Liquid "` and a bare `BaseType "Liquid "` both key to
+// `null|Liquid `: whichever came second was skipped as "already seen" and NEVER
+// ENUMERATED -- an unpinned fact inside a world the comparator believes is fully
+// pinned. It failed LOUDLY (assertPinned throws -> "Internal error", no results)
+// rather than fabricating an agreement, but a shared fact must not go missing.
+FC.test('MINOR 3: a HasExplicitMod key and a BaseType key that collide are still TWO facts, both enumerated', () => {
+  FC.assertEq(FC.hasExplicitModKey({ op: null, values: ['Liquid '] }),
+              FC.baseTypeKey({ op: null, values: ['Liquid '] }),
+              'the two key functions genuinely collide on this input -- that is the whole point');
+
+  // A pattern-item, so the bare BaseType really is undecidable (and so a fact);
+  // the HasExplicitMod condition is always a fact. Both must be pinned, or
+  // FC.compare throws.
+  const text = 'Show\n\tHasExplicitMod "Liquid "\nShow\n\tBaseType "Liquid "\nHide\n';
+  const A = FC.parseFilter(text).blocks;
+  const B = FC.parseFilter(text).blocks;
+  const item = { name: 'Sceptre', classCandidates: null, isPattern: true };   // "Liquid " neither proves nor disproves
+  const r = FC.compare(A, B, [item], EVAL_CTX);   // used to THROW: one fact never enumerated
+  FC.assertEq(r.rows[0].bucket, 'agreeVisibilityUnknown',
+    'both facts are enumerated, so both filters are fully decided in every world and provably agree');
+  FC.assertEq(r.buckets.uncertain.length, 0, 'and nothing is left uncertain by a fact that went missing');
+});
+
+// MINOR 5. `for (const n of b.unrecognized)` shadowed `const n = blocks.length` in
+// the enclosing FC.evaluate. Harmless as written, renamed to `u`. Pinned by the
+// behaviour that would break first if the shadow ever bit: an unevaluatable block
+// must still see the FULL block list (a later block must still be reachable).
+FC.test('MINOR 5: an unevaluatable block does not truncate the block walk (the shadowed loop variable)', () => {
+  const { blocks } = FC.parseFilter(
+    'Show\n\tBaseType == "Gold"\n\tFutureCondition == "Z"\nHide\n\tBaseType == "Gold"\n');
+  const o = FC.evaluate(blocks, { name: 'Gold', classCandidates: null, isPattern: false }, EVAL_CTX);
+  FC.assertEq(o.visibility, 'uncertain',
+    'World A (the unreadable condition holds) shows it; World B falls through to the SECOND block, which must still be reachable');
+  FC.assertEq(blocks.length, 2, 'both blocks parsed');
+});
+
+// ---------------------------------------------------------------------------
+// THE BLOCKER'S REGRESSION GOLDEN -- against the REAL filter, in memory only.
+// ---------------------------------------------------------------------------
+//
+// Deletes ALL NINE active `DisableDropSound True` lines from an in-memory copy of
+// the real filter and compares it against the original.
+//
+// BEFORE THIS FIX: the bucket split came back BIT-IDENTICAL to the unmodified
+// control -- ZERO behavioural differences reported, of any kind -- while 8 hidden
+// items (7 Charms + Arcanist's Etcher) genuinely changed their audible drop sound.
+// The engine COMPUTED the difference (row.a.style.disableDropSound !==
+// row.b.style.disableDropSound was true for all 8) and then threw it away in
+// classifyWorld's unconditional `return 'bothHide'`. The RULE diff spoke
+// (changed: 8); the BEHAVIOURAL diff -- and the design doc's headline question 2,
+// "how does each filter style AND SOUND the same item" -- said nothing at all.
+//
+// A confident "these two filters do not differ here" when they DO is the worst
+// failure this tool can produce. Never writes to 0.5/POE2_0_0_5.filter.
+FC.golden('THE BLOCKER (real filter): deleting all 9 `DisableDropSound True` lines is now a DETECTED difference on 8 hidden items -- it used to be ZERO', (text) => {
+  const DDS = /^\s*DisableDropSound\s+True\s*$/;     // ACTIVE only: a '#'-prefixed line is a disabled directive
+  const lines = text.split(/\r?\n/);
+  const hit = [];
+  lines.forEach((l, i) => { if (DDS.test(l)) hit.push(i + 1); });
+  FC.assertEq(hit, [1919, 2258, 3318, 4347, 4357, 4367, 4377, 4387, 5154],
+    'the 9 active DisableDropSound lines, at the exact lines this test targets -- fail loudly if the real filter has moved on');
+
+  const modifiedText = lines.filter(l => !DDS.test(l)).join('\r\n');
+  FC.assertTrue(modifiedText !== text, 'the in-memory edit must actually have changed something');
+
+  const A       = FC.parseFilter(text).blocks;
+  const control = FC.parseFilter(text).blocks;              // identical bytes, parsed SEPARATELY
+  const B       = FC.parseFilter(modifiedText).blocks;      // in-memory copy -- the file is never touched
+  const { items } = FC.deriveItemSet([A, B]);
+
+  const counts = r => { const o = {}; for (const k of Object.keys(r.buckets)) o[k] = r.buckets[k].length; return o; };
+  const rc = FC.compare(A, control, items, FC.DEFAULT_CONTEXT);
+  const rm = FC.compare(A, B, items, FC.DEFAULT_CONTEXT);
+
+  FC.assertTrue(JSON.stringify(counts(rm)) !== JSON.stringify(counts(rc)),
+    `the deletion must be DETECTED -- the buckets must NOT be identical to the unmodified control. control=${JSON.stringify(counts(rc))} deleted=${JSON.stringify(counts(rm))}`);
+
+  FC.assertEq(rm.buckets.bothHideSoundDiffer.length, 8,
+    'exactly the 8 hidden items whose drop sound really changed -- nothing more, nothing less (this was 0 reported differences before the fix)');
+  FC.assertEq(rm.buckets.bothHideSoundDiffer.map(row => row.item.name).slice().sort(),
+    ['Amethyst Charm', 'Antidote Charm', "Arcanist's Etcher", 'Dousing Charm',
+     'Golden Charm', 'Grounding Charm', 'Stone Charm', 'Thawing Charm'].sort(),
+    'and they are EXACTLY the items the deleted lines silenced -- nothing spurious');
+
+  // Every one of them: hidden by BOTH filters, silenced by mine, audible in theirs.
+  for (const row of rm.buckets.bothHideSoundDiffer) {
+    FC.assertEq(row.mineVisibility, 'hide', row.item.name + ': mine hides it');
+    FC.assertEq(row.theirsVisibility, 'hide', row.item.name + ': theirs hides it too');
+    FC.assertEq(row.a.style.disableDropSound, true, row.item.name + ': mine silences the drop sound');
+    FC.assertEq(row.b.style.disableDropSound, false, row.item.name + ': theirs (the copy with the lines deleted) does not');
+  }
+
+  // Deleting a sound directive changes no CONDITION, so nothing may gain or lose
+  // visibility, and nothing may be reported "both show it, styled differently".
+  FC.assertEq(rm.buckets.onlyMineShows.length + rm.buckets.onlyTheirsShows.length, 0, 'no visibility changed');
+  FC.assertEq(rm.buckets.bothShowDiffer.length, 0, 'and NOT "both show it, styled differently" -- both filters HIDE all 8');
+  FC.assertEq(rm.totals.mineShown, 388, 'the "shows" totals must not move -- a hidden item is still not a shown item');
+  FC.assertEq(rm.totals.theirsShown, 388, 'same, the other side');
+
+  // AND THE HONEST REMAINDER -- measured, not assumed, and pinned exactly.
+  //
+  // One of the 9 deleted lines (L5154) lives in the filter's FINAL HIDE LAYER,
+  // `Hide # $type->hidelayer $tier->final` (L5149). That block is gated by a large
+  // Class allowlist, and the real filter's 562 classCandidates:null items cannot be
+  // resolved against it. So for each of those items the worlds GENUINELY DISAGREE
+  // about whether this edit changes anything at all:
+  //
+  //   world "its class IS in the allowlist"  -> both filters HIDE it (L5149), mine
+  //       silences the drop sound and the deleted copy does not: a real difference.
+  //   world "its class is NOT in the allowlist" -> both filters SHOW it via the
+  //       filter's own unconditional final catch-all (L5165): no difference at all.
+  //
+  // "It depends on the item's true class, which the filters alone cannot tell me"
+  // is the honest answer, and `uncertain` is exactly how this tool is required to
+  // say it -- the same shape as the L4113 Class-flip golden above (438 honestly
+  // uncertain). Before this fix ALL of this -- the 8 decided differences AND these
+  // 562 honest non-answers -- was reported as a flat, confident ZERO.
+  FC.assertEq(rm.buckets.uncertain.length, 562,
+    'the 562 class-unresolvable items honestly report "this may or may not have changed for you" -- they must not be silently filed as agreement');
+  FC.assertEq(rm.buckets.agreeVisibilityUnknown.length, 0,
+    'and NONE of them may stay in an AGREEMENT bucket: the deletion really does change what they sound like in the world where they are hidden');
+  FC.assertEq(rm.buckets.bothHide.length, 212, 'the 8 detected rows leave bothHide (220 - 8), and nothing else moves');
+  FC.assertEq(rm.buckets.bothShowSame.length, 388, 'the decidedly-shown items are untouched -- no drop-sound line is on their path');
+
+  // The rule diff always DID see this edit. That was the tell: two channels
+  // disagreeing about whether anything changed at all.
+  FC.assertEq(FC.ruleDiff(A, B).changed.length, 8, 'the rule diff reported 8 changed rules all along -- the behavioural diff reported nothing');
+});
+
+// MINOR 1, on the REAL filter. The brief said this defect had "no live impact on
+// the real filter (4x plain PlayAlertSound only)" -- and that is true only at the
+// DEFAULT context. All 4 of those lines sit in `$type->waystones
+// $tier->corrupted8high` (L3059), gated `Corrupted True` + `WaystoneTier >= 14`,
+// so the block is decidedly dead at the endgame preset. Turn those two context
+// knobs (a corrupted T14+ waystone is an ordinary thing to look at) and the rule
+// is LIVE -- at which point rewriting `PlayAlertSound` as `PlayAlertSoundPositional`
+// must be DETECTED. Measured against the pre-fix collapsed evaluator: it produced
+// buckets BIT-IDENTICAL to the control -- the tool flatly said "no difference"
+// about two filters that genuinely sound different.
+FC.golden('MINOR 1 (real filter): PlayAlertSound -> PlayAlertSoundPositional is DETECTED once the rule can fire -- it was bit-identical to the control before the fix', (text) => {
+  const lines = text.split(/\r?\n/);
+  const i = lines.findIndex(l => /^\s*PlayAlertSound\s+\d/.test(l));
+  FC.assertEq(i + 1, 3067, 'L3067 is the first live PlayAlertSound line -- fail loudly if the real filter has moved on');
+  FC.assertEq(lines[i].trim(), 'PlayAlertSound 5 300', 'and this is exactly what it says');
+
+  const modified = lines.slice();
+  modified[i] = modified[i].replace('PlayAlertSound', 'PlayAlertSoundPositional');
+
+  // The two knobs that make the block's own gate (Corrupted + WaystoneTier >= 14)
+  // true. Without them the block cannot fire and the edit is correctly invisible.
+  const CTX = { ...FC.DEFAULT_CONTEXT, corrupted: true, waystoneTier: 14 };
+
+  const A       = FC.parseFilter(text).blocks;
+  const control = FC.parseFilter(text).blocks;               // identical bytes, separate parse
+  const B       = FC.parseFilter(modified.join('\r\n')).blocks;
+  const { items } = FC.deriveItemSet([A, B]);
+
+  const counts = r => { const o = {}; for (const k of Object.keys(r.buckets)) o[k] = r.buckets[k].length; return o; };
+  const rc = FC.compare(A, control, items, CTX);
+  const rm = FC.compare(A, B, items, CTX);
+
+  FC.assertEq(rc.buckets.uncertain.length, 0, 'the control (filter vs itself at this context) is still clean: zero uncertain');
+  FC.assertTrue(JSON.stringify(counts(rm)) !== JSON.stringify(counts(rc)),
+    `the edit must be DETECTED -- buckets must differ from the control. control=${JSON.stringify(counts(rc))} edited=${JSON.stringify(counts(rm))}`);
+
+  // WHY the detection is `uncertain` rather than a decided `bothShowDiffer`: the
+  // same block is ALSO gated by `HasExplicitMod >=7 "a" "o" "e" "u" "i" "y"`, a
+  // shared world fact no data can settle. In the world where the item carries those
+  // mods, the block fires and the two filters SOUND DIFFERENT; in the world where
+  // it does not, the block never fires and they are identical. The worlds genuinely
+  // disagree about whether a difference exists -- so the honest answer is "this may
+  // or may not have changed for you", which is exactly what `uncertain` means here.
+  FC.assertEq(rm.buckets.uncertain.length, 463,
+    'the affected waystone items honestly report that the answer depends on their (unknowable) mods -- never a confident "no difference"');
+  FC.assertEq(FC.ruleDiff(A, B).changed.length, 1, 'and the rule diff sees the edit too');
+
+  // At the DEFAULT context the block is decidedly dead, so the SAME edit must be
+  // invisible -- a right answer, not a miss, and the proof that the detection above
+  // is the positional flag rather than an artifact of the comparison.
+  const dflt = FC.compare(A, B, items, FC.DEFAULT_CONTEXT);
+  FC.assertEq(JSON.stringify(counts(dflt)), JSON.stringify(counts(FC.compare(A, control, items, FC.DEFAULT_CONTEXT))),
+    'at the endgame preset the gate (Corrupted + WaystoneTier >= 14) is false, the block cannot fire, and the edit changes nothing');
 });

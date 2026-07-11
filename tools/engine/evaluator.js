@@ -290,12 +290,27 @@ window.FC = window.FC || {};
         case 'SetBackgroundColor': style.bgColor    = normColor(v); break;
         case 'MinimapIcon':        style.minimapIcon= { size: Number(v[0]), color: v[1], shape: v[2] }; break;
         case 'PlayEffect':         style.beam       = { color: v[0], temp: v[1] === 'Temp' }; break;
+        // THE FOUR SOUND DIRECTIVES ARE FOUR DIRECTIVES, NOT TWO. These used to be
+        // collapsed pairwise (`CustomAlertSound` folded into
+        // `CustomAlertSoundOptional`, `PlayAlertSound` into
+        // `PlayAlertSoundPositional`), dropping the distinguishing flag entirely --
+        // so `PlayAlertSound 5 300` and `PlayAlertSoundPositional 5 300` produced
+        // the IDENTICAL style object and compared as `bothShowSame`. Two filters
+        // that genuinely SOUND different (positional audio follows the drop's
+        // location in the world; the plain form does not) were reported identical:
+        // a confident "no difference" where a real one exists, which is the one
+        // failure this tool exists to prevent. The real filter carries only the 4
+        // plain `PlayAlertSound` lines today, so nothing here changes for it -- but
+        // this tool's entire purpose is comparing against OTHER authors' filters,
+        // and they do use the other forms.
         case 'CustomAlertSound':
+          style.sound = { file: v[0], volume: Number(v[1]), optional: false }; break;
         case 'CustomAlertSoundOptional':
-                                   style.sound      = { file: v[0], volume: Number(v[1]) }; break;
+          style.sound = { file: v[0], volume: Number(v[1]), optional: true }; break;
         case 'PlayAlertSound':
+          style.builtinSound = { id: v[0], volume: Number(v[1]), positional: false }; break;
         case 'PlayAlertSoundPositional':
-                                   style.builtinSound = { id: v[0], volume: Number(v[1]) }; break;
+          style.builtinSound = { id: v[0], volume: Number(v[1]), positional: true }; break;
         case 'DisableDropSound':   style.disableDropSound = true; break;
         // EnableDropSound was parsed but had NO case here, so it could never
         // clear a DisableDropSound set by an earlier Continue block in the
@@ -420,9 +435,14 @@ window.FC = window.FC || {};
       // (`matched === false` short-circuits above): a block matches iff ALL its
       // conditions do, so an extra unreadable condition can only ever make it
       // LESS likely to match, never more.
+      // `u`, not `n`: the enclosing FC.evaluate already binds `const n =
+      // blocks.length`, and reusing the name here SHADOWED it inside the hottest
+      // function in the engine. Harmless as written (nothing in this loop body
+      // wants the block count) but exactly the kind of accident that turns a
+      // later one-line edit into a silent bug.
       if (matched && b.unevaluatable) {
         hasUnknown = true;
-        for (const n of b.unrecognized) unknowns.push(n);
+        for (const u of b.unrecognized) unknowns.push(u);
       }
       const hasContinue = b.actions.some(a => a.keyword === 'Continue');
       const res = { enabled: true, matched, hasUnknown, unknowns, hasContinue };

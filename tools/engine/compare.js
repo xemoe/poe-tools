@@ -69,6 +69,14 @@
 // BaseType-vs-pattern ambiguity" — is gone, because that ambiguity is a shared
 // world fact now, not an intra-filter unknown.
 //
+// AND A HIDDEN ITEM IS NOT SILENT. The fix that (correctly) stopped comparing a
+// hidden item's VISUAL style went one field too far: it discarded the WHOLE style
+// object, and `disableDropSound` is AUDIBLE — the player hears (or does not hear)
+// a hidden item land whether or not its label is drawn. All 9 of the real filter's
+// active `DisableDropSound True` lines sit on enabled Hide blocks, so the ONLY
+// place that directive can matter is exactly the place the comparator had gone
+// deaf. See classifyWorld and the `bothHideSoundDiffer` bucket.
+//
 // `blocksA === blocksB` remains ONLY as a PURE PERFORMANCE optimisation (elide
 // the second, provably identical FC.evaluate call). It is no longer allowed to
 // influence a single bucket: a golden test pins the shortcut path and the
@@ -244,16 +252,31 @@ window.FC = window.FC || {};
   //
   // Two occurrences of the identical condition text are ONE fact; the key is
   // live if ANY of its host blocks is reachable.
+  //
+  // THE DEDUPE KEY IS `slot + '|' + key`, NOT the bare key. The two fact
+  // dimensions live in SEPARATE item slots (`hasExplicitModFacts` /
+  // `baseTypeFacts`) precisely so a HasExplicitMod key and a BaseType key can
+  // never be conflated -- but `seen` was keyed on the bare key alone, silently
+  // re-merging the two namespaces here. Both key shapes are `op + '|' + values`
+  // (FC.hasExplicitModKey / FC.baseTypeKey), so they genuinely can collide: a
+  // `HasExplicitMod "Liquid "` and a bare `BaseType "Liquid "` both key to
+  // `null|Liquid `, and whichever came second was skipped as "already seen" and
+  // NEVER ENUMERATED -- an unpinned fact left inside a world the comparator
+  // believes is fully pinned. It fails LOUDLY today (assertPinned throws) rather
+  // than fabricating an agreement, but a fact this file's own design says is
+  // shared must not go missing at all.
   function reachableFacts(occurrences, worldItem, ctx) {
     const facts = [];
     const seen = new Set();
     for (const { cond, block } of occurrences) {
       if (FC.matchCondition(cond, worldItem, ctx) !== 'unknown') continue;   // provably decided: not a fact
       const key = factKey(cond);
-      if (seen.has(key)) continue;
+      const slot = factSlot(cond);
+      const seenKey = slot + '|' + key;
+      if (seen.has(seenKey)) continue;
       if (isBlockReachable(block, cond, worldItem, ctx)) {
-        seen.add(key);
-        facts.push({ key, slot: factSlot(cond) });
+        seen.add(seenKey);
+        facts.push({ key, slot });
       }
     }
     return facts;
@@ -316,28 +339,68 @@ window.FC = window.FC || {};
       return a.visibility === 'show' ? 'onlyMineShows' : 'onlyTheirsShows';
     }
 
-    // BOTH HIDE. A hidden item's styling is INVISIBLE IN GAME -- a Hide block's
-    // SetFontSize / SetTextColor / MinimapIcon change nothing the player can
-    // see, and real Hide blocks carry them extensively. This must be checked
-    // BEFORE any style comparison: falling through to `bothShowDiffer` on a
-    // hide/hide pair reported items that BOTH FILTERS HIDE under the headline
-    // "Both show it, styled differently", and inflated both filters' "shown"
-    // totals with them. (PROVEN: changing SetFontSize 40 -> 45 inside one real
-    // enabled essence Hide tier put 48 items in `bothShowDiffer`, every one of
-    // them hidden by both filters.)
-    if (a.visibility === 'hide') return 'bothHide';
-
-    // BOTH SHOW. If either side's canonical style walk SKIPPED an ambiguous
-    // block on the way to its decision, its style is not pinned -- and the two
-    // sides' canonical styles may then be equal PRECISELY BECAUSE both skipped
-    // the same ambiguous block. `sameStyle` proves nothing in that case, so
-    // agreement must never be concluded from it. (This is structurally the same
-    // unsound "both uncertain therefore they agree" rule already deleted for
-    // visibility -- it survived one more round here, in the style dimension:
-    // two filters identical except red-vs-blue behind an undecidable condition
-    // compared as `bothShowSame`.)
+    // THE STYLE-PINNEDNESS GUARD, AND IT GUARDS *BOTH* SAME-VISIBILITY BRANCHES.
+    //
+    // If either side's canonical style walk SKIPPED an ambiguous block on the way
+    // to its decision, its style is not pinned -- and the two sides' canonical
+    // styles may then be equal PRECISELY BECAUSE both skipped the same ambiguous
+    // block. Equality proves nothing in that case, so agreement must never be
+    // concluded from it. (Structurally the same unsound "both uncertain therefore
+    // they agree" rule already deleted for visibility -- it survived one more
+    // round in the style dimension: two filters identical except red-vs-blue
+    // behind an undecidable condition compared as `bothShowSame`.)
+    //
+    // IT USED TO SIT BELOW THE hide/hide RETURN, WHICH JUMPED STRAIGHT OVER IT.
+    // That was harmless only while a hidden item's style was discarded WHOLESALE,
+    // and it stops being harmless the moment ONE field of that style is compared
+    // (below): an UNPINNED `disableDropSound` must not be asserted equal either.
+    // So the guard moves ABOVE the split and now covers every same-visibility
+    // pairing, hide/hide included.
     if (a.styleUncertain || b.styleUncertain) return 'uncertain';
 
+    // BOTH HIDE. A hidden item's VISUAL styling is INVISIBLE IN GAME -- a Hide
+    // block's SetFontSize / SetTextColor / MinimapIcon / PlayEffect change nothing
+    // the player can SEE, and real Hide blocks carry them extensively. Comparing
+    // them fell through to `bothShowDiffer`, which reported items BOTH FILTERS
+    // HIDE under the headline "Both show it, styled differently" and inflated both
+    // filters' "shown" totals with them. (PROVEN: SetFontSize 40 -> 45 inside one
+    // real enabled essence Hide tier put 48 items in `bothShowDiffer`, every one
+    // of them hidden by both filters.)
+    //
+    // BUT ONE FIELD OF THAT STYLE IS NOT VISUAL. IT IS AUDIBLE, AND IT SURVIVES
+    // HIDING: `DisableDropSound` silences the *thud* a dropped item makes as it
+    // lands, which the player HEARS whether or not its label is ever drawn.
+    // Silencing the drop sound of hidden trash is the directive's entire purpose,
+    // and the real filter proves it -- ALL NINE of its active `DisableDropSound
+    // True` lines sit on enabled HIDE blocks (L1919, 2258, 3318, 4347, 4357, 4367,
+    // 4377, 4387, 5154) and nowhere else.
+    //
+    // Returning 'bothHide' unconditionally therefore DISCARDED a genuine, audible
+    // difference. PROVEN: deleting all 9 of those lines from an in-memory copy of
+    // the real filter and comparing it against the original produced buckets
+    // BIT-IDENTICAL to the unmodified control -- ZERO behavioural differences
+    // reported -- while 8 hidden items (7 Charms + Arcanist's Etcher) genuinely
+    // changed their audible drop sound. The engine COMPUTED that difference (it is
+    // right there in row.a.style.disableDropSound vs row.b.style.disableDropSound)
+    // and then threw it away. The RULE diff spoke (changed: 8); the BEHAVIOURAL
+    // diff -- and with it the design doc's headline question 2, "how does each
+    // filter style AND SOUND the same item" -- said nothing at all.
+    //
+    // So exactly the one AUDIBLE field is compared here, and nothing else. A
+    // hide/hide pair differing only in VISUAL styling still collapses to
+    // `bothHide`, as it must. A real drop-sound difference gets its own honest
+    // bucket -- `bothHideSoundDiffer`, "both hide it, but only one silences the
+    // drop sound" -- which is a DIFFERENCE (see DIFF_BUCKETS) and is rendered as
+    // one. It is emphatically NOT "both show it, styled differently": neither
+    // filter shows it.
+    if (a.visibility === 'hide') {
+      return !!a.style.disableDropSound === !!b.style.disableDropSound
+        ? 'bothHide'
+        : 'bothHideSoundDiffer';
+    }
+
+    // BOTH SHOW. Every field counts, and `sameStyle` already covers the audible
+    // ones (sound, builtinSound, disableDropSound) alongside the visual ones.
     return sameStyle(a.style, b.style) ? 'bothShowSame' : 'bothShowDiffer';
   }
 
@@ -396,7 +459,16 @@ window.FC = window.FC || {};
     if (outcome.styleUncertain) throw engineBugError(side, item, world, outcome, 'an UNPINNED STYLE');
   }
 
-  const DIFF_BUCKETS = new Set(['onlyTheirsShows', 'onlyMineShows', 'bothShowDiffer']);
+  // The buckets that mean "these two filters DO something different to this item".
+  // `bothHideSoundDiffer` belongs here: both filters hide the item, so nothing is
+  // drawn -- but one of them silences the drop *thud* and the other does not, and
+  // the player hears that. Membership here is what makes a drop-sound difference
+  // behave like every other difference: it can never be quietly averaged together
+  // with an agreement world (a difference in one world plus agreement in another
+  // forces the row `uncertain`, below), and it is surfaced in the UI's Differences
+  // view rather than filed away under "no difference".
+  const DIFF_BUCKETS = new Set(['onlyTheirsShows', 'onlyMineShows', 'bothShowDiffer',
+                                'bothHideSoundDiffer']);
 
   FC.compare = function (blocksA, blocksB, items, ctx) {
     // The world-class pool and the HasExplicitMod occurrence list are
@@ -440,7 +512,8 @@ window.FC = window.FC || {};
     const selfCompare = (blocksA === blocksB);
 
     const buckets = { onlyTheirsShows: [], onlyMineShows: [], bothShowDiffer: [],
-                      bothShowSame: [], bothHide: [], agreeVisibilityUnknown: [], uncertain: [] };
+                      bothHideSoundDiffer: [], bothShowSame: [], bothHide: [],
+                      agreeVisibilityUnknown: [], uncertain: [] };
 
     let boundExceededItems = 0;
 
@@ -514,16 +587,28 @@ window.FC = window.FC || {};
       let bucket;
       if (sawUncertain) bucket = 'uncertain';
       else if (diffTypesSeen.size === 1) bucket = [...diffTypesSeen][0];
-      else if (visibilityDecided && (sawShowSame || sawHide)) {
+      else if (!sawShowSame && !sawHide) {
+        // ZERO EVIDENCE. No world produced ANY verdict about this row -- not one
+        // agreement, not one difference, not even an 'uncertain'. Unreachable
+        // today (`worldsFor` always yields at least one world, and exceeding the
+        // bound already forces `sawUncertain`), but the SAFE DEFAULT for "no
+        // evidence at all" is `uncertain`, never agreement. The else-branch below
+        // used to swallow this case and file the row as `agreeVisibilityUnknown`
+        // -- "they agree, we just cannot say on what" -- asserted on the strength
+        // of nothing whatsoever. That is the same shape as the `1 << 32` wrap:
+        // an empty world set fabricating a confident "no difference".
+        bucket = 'uncertain';
+      }
+      else if (visibilityDecided) {
         bucket = mineVisibility === 'show' ? 'bothShowSame' : 'bothHide';
       } else {
         // The filters AGREE in every world -- that part is sound and is
         // preserved (this is NOT a difference, and NOT `uncertain`) -- but they
         // agree on an outcome that itself varies between worlds, so we cannot
         // say WHAT they agree on. Calling this "both show it" (as the old
-        // fallthrough did, by preferring 'show', or by defaulting to 'bothHide'
-        // when no world supplied evidence at all) is a claim the tool cannot
-        // back up.
+        // fallthrough did, by preferring 'show') is a claim the tool cannot back
+        // up. Reaching this branch now requires REAL evidence of agreement from
+        // at least one world (see the zero-evidence guard above).
         bucket = 'agreeVisibilityUnknown';
       }
 

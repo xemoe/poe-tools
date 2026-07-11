@@ -370,13 +370,26 @@
     return '<span class="marker" title="Styling not fully pinned: an ambiguous rule on the way to this decision may or may not really apply. This is flagged, never overstated.">±</span>';
   }
 
+  // What to call ONE condition in the "Depends on: ..." tooltip. Most carry a
+  // keyword. One shape does not: parser.js records `{keyword: null}` for a body
+  // line that is not even directive-SHAPED (it still marks its block
+  // unevaluatable, which is why it reaches us at all). Joining `c.keyword`
+  // straight into the tooltip printed a literal "Depends on: null" — a non-answer
+  // dressed up as an answer. Name the real thing instead: the line itself.
+  function conditionLabel(c) {
+    if (c && c.keyword) return c.keyword;
+    var raw = c && c.raw ? String(c.raw).trim() : '';
+    return raw ? 'an unreadable line — ' + raw : 'an unreadable line';
+  }
+
   function renderOutcomeChip(item, outcome) {
     if (!outcome) return '<span class="muted">n/a</span>';
     if (outcome.visibility === 'uncertain') {
       var reasons = [];
-      var seen = {};
+      var seen = Object.create(null);
       (outcome.uncertainBecause || []).forEach(function (c) {
-        if (!seen[c.keyword]) { seen[c.keyword] = true; reasons.push(c.keyword); }
+        var label = conditionLabel(c);
+        if (!seen[label]) { seen[label] = true; reasons.push(label); }
       });
       var why = reasons.length ? reasons.join(', ') : (item && item.isPattern ? 'BaseType pattern ambiguity' : 'an undecidable condition');
       return '<span class="badge uncertain" title="Depends on: ' + esc(why) + '">uncertain</span>';
@@ -396,8 +409,20 @@
       var beamColor = NAMED_COLOR[s.beam.color] || '#888';
       extras.push('<span class="beam" style="background:' + beamColor + '" title="Beam: ' + esc(s.beam.color) + (s.beam.temp ? ' (temporary)' : '') + '"></span>');
     }
-    if (s.sound) extras.push('<span class="muted tiny snd" title="Custom alert sound">♪ ' + esc(s.sound.file) + '</span>');
-    if (s.builtinSound) extras.push('<span class="muted tiny snd" title="Built-in alert sound">♪ #' + esc(s.builtinSound.id) + '</span>');
+    // The four sound directives are four DIFFERENT sounds, and the chips say so:
+    // "optional" (CustomAlertSoundOptional) and "positional" (PlayAlertSoundPositional)
+    // are not decoration, they are the whole difference between two filters that
+    // otherwise look identical here.
+    if (s.sound) {
+      extras.push('<span class="muted tiny snd" title="' +
+        (s.sound.optional ? 'Custom alert sound (optional — CustomAlertSoundOptional)' : 'Custom alert sound') +
+        '">♪ ' + esc(s.sound.file) + (s.sound.optional ? ' <i>(optional)</i>' : '') + '</span>');
+    }
+    if (s.builtinSound) {
+      extras.push('<span class="muted tiny snd" title="' +
+        (s.builtinSound.positional ? 'Built-in alert sound (positional — PlayAlertSoundPositional)' : 'Built-in alert sound') +
+        '">♪ #' + esc(s.builtinSound.id) + (s.builtinSound.positional ? ' <i>(positional)</i>' : '') + '</span>');
+    }
     if (s.disableDropSound) extras.push('<span class="muted tiny">(drop sound off)</span>');
     return '<span class="chip" style="color:' + text + ';background:' + bg + ';border-color:' + border + ';font-size:' + px + 'px">' +
       esc(label) + '</span>' + styleUncertainMark(outcome) + (extras.length ? ' ' + extras.join(' ') : '');
@@ -716,6 +741,10 @@
         statTile(b.onlyTheirsShows.length, 'They show, you hide') +
         statTile(b.onlyMineShows.length, 'You show, they hide') +
         statTile(b.bothShowDiffer.length, 'Styled differently') +
+        // Both hide it, but only one silences the drop sound. Invisible, audible,
+        // and a real difference -- headlined next to the others rather than
+        // discarded, which is what used to happen to it.
+        statTile(b.bothHideSoundDiffer.length, 'Hidden, drop sound differs') +
         statTile(t.uncertain, 'Uncertain', 'tile-uncertain') +
       '</div>' +
       '<p class="uncertain-note">Uncertain means a rule depends on something this tool cannot know about the item ' +
@@ -743,13 +772,42 @@
     return '<table class="rowtable"><thead><tr><th>Item</th><th>Yours</th><th>Theirs</th></tr></thead><tbody>' + body + '</tbody></table>';
   }
 
+  // A hide/hide pair whose DROP SOUND differs. Nothing is drawn for either filter,
+  // so there is no chip to compare -- the whole difference is audible, and the
+  // table says so in words rather than pretending to render it. "silenced" =
+  // DisableDropSound is in force; "plays" = the item goes *thud* when it lands.
+  function dropSoundTable(rows) {
+    var cell = function (o) {
+      return o && o.style && o.style.disableDropSound
+        ? '<span class="muted hide-chip">hidden</span> <b>&mdash; drop sound silenced</b>'
+        : '<span class="muted hide-chip">hidden</span> <b>&mdash; drop sound plays</b>';
+    };
+    var body = rows.map(function (row) {
+      return '<tr><td>' + esc(row.item.name) + (row.item.isPattern ? ' <span class="tiny muted">(pattern)</span>' : '') + '</td>' +
+        '<td>' + cell(row.a) + decidedInfo(row.a) + '</td>' +
+        '<td>' + cell(row.b) + decidedInfo(row.b) + '</td></tr>';
+    }).join('');
+    return '<table class="rowtable"><thead><tr><th>Item</th><th>Yours</th><th>Theirs</th></tr></thead><tbody>' +
+      body + '</tbody></table>';
+  }
+
   function renderDiffView() {
     var r = state.result;
     var theirs = r.buckets.onlyTheirsShows, mine = r.buckets.onlyMineShows;
+    var quiet = r.buckets.bothHideSoundDiffer;
     var html = '<div class="subhead">They show, you hide (' + theirs.length + ')</div>';
     html += theirs.length ? diffTable(theirs) : '<p class="muted">No items — nothing they show that you hide.</p>';
     html += '<div class="subhead">You show, they hide (' + mine.length + ')</div>';
     html += mine.length ? diffTable(mine) : '<p class="muted">No items — nothing you show that they hide.</p>';
+    // A real difference the player HEARS, so it belongs in the Differences view
+    // and not tucked away in a totals table. Both filters hide the item -- so this
+    // is emphatically not "both show it, styled differently" -- but one of them
+    // silences the drop thud and the other lets it play.
+    html += '<div class="subhead">Both hide it, but the drop sound differs (' + quiet.length + ')</div>';
+    html += quiet.length
+      ? '<p class="tiny muted">Neither filter draws a label for these — but a hidden item still makes a sound when it lands, ' +
+        'unless the filter silences it with <code>DisableDropSound</code>. You would hear the difference.</p>' + dropSoundTable(quiet)
+      : '<p class="muted">No items — every item both filters hide makes the same sound (or the same silence) in both.</p>';
     return html;
   }
 
@@ -801,8 +859,11 @@
         bucketRow('Only theirs shows', b.onlyTheirsShows.length, 'They show it, you hide it.') +
         bucketRow('Only yours shows', b.onlyMineShows.length, 'You show it, they hide it.') +
         bucketRow('Both show, styled differently', b.bothShowDiffer.length, 'Both filters show it, but color, size, icon or sound differ.') +
+        bucketRow('Both hide, drop sound differs', b.bothHideSoundDiffer.length,
+          'Neither filter shows it, but one silences the drop sound and the other does not. You hear this.') +
         bucketRow('Both show, same styling', b.bothShowSame.length, 'Both filters show it and treat it identically.') +
-        bucketRow('Both hide', b.bothHide.length, 'Neither filter shows it. (Styling on a hidden item is invisible in game, so it is not compared.)') +
+        bucketRow('Both hide', b.bothHide.length,
+          'Neither filter shows it, and both treat its drop sound the same way. (Visual styling on a hidden item is invisible in game, so it is not compared — but the drop sound is audible, and it is.)') +
         bucketRow('Same, but visibility unknowable', b.agreeVisibilityUnknown.length,
           'No difference — the two filters behave identically in every possible world — but whether the item is shown at all cannot be determined.') +
         bucketRow('Uncertain', b.uncertain.length, 'The two filters may or may not differ: the answer depends on something this tool cannot decide.') +

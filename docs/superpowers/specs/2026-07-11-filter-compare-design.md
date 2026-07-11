@@ -60,7 +60,9 @@ Scan the `BaseType` / `Class` conditions of **both** filters:
 - Bare `BaseType "X"` → **substring pattern**. Expand against the pool of concrete names gathered from both files. `"Liquid "` and `"Omen "` carry load-bearing trailing spaces; match on the raw string, never a trimmed one.
 - `Class == "X"` → a class-level entry, used when no concrete base is known.
 
-**Patterns that expand to nothing become pattern-items.** If no filter ever names a matching base exactly, the pattern still enters the item set as a synthetic item displayed as e.g. `Liquid …` (pattern). Without this, any item family that both filters only ever reference by substring would silently disappear from the comparison — the tool would omit real differences and look clean. A pattern-item matches a `BaseType` condition iff the condition's substring relation holds against the pattern; where that is undecidable it evaluates to `unknown` and the item lands in the `uncertain` bucket.
+**Patterns that expand to nothing become pattern-items.** If no filter ever names a matching base exactly, the pattern still enters the item set as a synthetic item displayed as e.g. `Liquid …` (pattern). Without this, any item family that both filters only ever reference by substring would silently disappear from the comparison — the tool would omit real differences and look clean. A pattern-item matches a `BaseType` condition iff the condition's substring relation holds against the pattern.
+
+> **Amended (implementation).** This paragraph used to end: "*where that is undecidable it evaluates to `unknown` and the item lands in the `uncertain` bucket*." **That is no longer true, and stating it was itself the failure this branch exists to prevent.** Most instances are *proved* outright from the one premise a pattern-item gives us (its string `P` is a substring of the item's real, unseen name `N`): an exact `BaseType == v` where no listed `v` contains `P` is decidably **false**; a bare `BaseType v` where some listed `v` is a substring of `P` is decidably **true**. Whatever survives both proofs is a genuine, irreducible **fact about the item** — the *same* fact for both filters — so it belongs in the **shared world** (§5), pinned there exactly like `HasExplicitMod`, not stranded inside one filter's evaluation. Left intra-filter, two *identical* filters could not prove they agreed on a pattern-item, and the real filter's 6 pattern-items sat permanently in `uncertain`: a noise floor under **every** comparison, which a comment-only edit dragged 6 phantom rows behind. Measured after the fix: the 6 pattern-items land in `uncertain` **zero** times.
 
 **Class resolution — candidate sets, not a single class.**
 
@@ -237,8 +239,9 @@ Bucket each item:
 | `onlyTheirsShows` | they show it, I hide it — **drops I am missing** |
 | `onlyMineShows` | I show it, they hide it |
 | `bothShowDiffer` | **both show it**, but style or sound differs |
+| `bothHideSoundDiffer` | **both hide it**, but one silences the drop sound and the other does not — invisible, and *audible* |
 | `bothShowSame` | both show it, identical treatment |
-| `bothHide` | both hide it (styling of a hidden item is invisible in game, so it is not compared) |
+| `bothHide` | both hide it, and both treat its drop sound the same way |
 | `agreeVisibilityUnknown` | **no difference** — identical behaviour in every world — but the visibility itself varies between worlds, so *what* they agree on is not knowable |
 | `uncertain` | the comparison itself depends on something the engine cannot decide |
 
@@ -247,6 +250,8 @@ Bucket each item:
 > Consequently the strictness totals credit a filter with **showing** an item only when its visibility is decided — the same answer in every world — *and* that answer is `show`. Self-compared against the real filter this reads 388 shown / 220 hidden / 562 visibility-unknowable, which are exactly the numbers the evaluator alone reports for the same items. The comparator may not claim to know more than the evaluator does.
 >
 > `bothShowDiffer` means **both filters SHOW it**. A hide/hide pair with differing style is `bothHide`: real `Hide` blocks carry `SetFontSize`/`SetTextColor` extensively and none of it is visible in game.
+>
+> **Amended again (final review) — a hidden item is not a *silent* item.** Not comparing a hidden item's style went one field too far: it discarded the whole style object, and `DisableDropSound` is **audible**. The player hears (or does not hear) an item land whether or not its label is drawn, and silencing hidden trash is the directive's entire purpose — all 9 of the real filter's active `DisableDropSound True` lines sit on **enabled `Hide` blocks** and nowhere else, so the *only* place the directive can matter was exactly the place the comparator had gone deaf. Measured: deleting all 9 from an in-memory copy and comparing it against the original produced buckets **bit-identical to the unmodified control — zero differences reported** — while 8 hidden items genuinely changed their drop sound. So on a hide/hide pair exactly one field is compared, `disableDropSound` (still subject to the same style-pinnedness guard as any other style claim), and a real difference gets the honest `bothHideSoundDiffer` bucket. Visual-only style differences on a hidden item still collapse to `bothHide`.
 
 Plus per-category totals (currency, uniques, waystones, gear, …) for the strictness summary.
 
