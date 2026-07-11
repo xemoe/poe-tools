@@ -126,7 +126,11 @@ Show # $tier->twicecorruptedrare
 
 So these are pinned by context, and the engine enforces the implication `corrupted === false ⇒ twiceCorrupted === false`.
 
-**Genuinely undecidable** (no data can settle them from a base name): `HasExplicitMod`, `UnidentifiedItemTier`, `GemLevel`, `DropLevel`, `IsVaalUnique`, `HasVaalUniqueMod`, `Height`, `Width`, `BaseArmour`, `BaseEvasion`, `BaseEnergyShield`. These remain `unknown` → `uncertain`. They appear in far fewer blocks, and mostly on narrow item types.
+**Genuinely undecidable** (no data can settle them from a base name): `HasExplicitMod`.
+
+> **Amended (implementation, and again at the final review).** This list originally also held `UnidentifiedItemTier`, `GemLevel`, `DropLevel`, `IsVaalUnique`, `HasVaalUniqueMod`, `Height`, `Width`, `AlwaysShow`, `BaseArmour`, `BaseEvasion` and `BaseEnergyShield`. Every one of them is a **pinnable item state**, not an unknowable fact, and leaving them undecidable was measured to be actively harmful — `AlwaysShow True` alone (L1890) poisoned every equipment item, exactly as `TwiceCorrupted` had. They are all context knobs now.
+>
+> `BaseArmour` / `BaseEvasion` / `BaseEnergyShield` were the last three, and they were worse than harmful: the comparator never enumerated them as world facts, so a filter using one made `FC.evaluate` return `uncertain` inside a world the comparator believed was fully pinned — which trips the engine-bug backstop, so the UI showed **“Internal error” and no results at all.** They are valid PoE2 keywords (`docs/filter-dsl.md`) sitting in 72 disabled lines of the real filter, one FilterBlade toggle from being live. Defaults: 0.
 
 This matters concretely: `0.5/POE2_0_0_5.filter` hides *all* Rare gear at `AreaLevel >= 65` (L2251) and all Normal/Magic gear likewise (L1912). The same item is shown while levelling and hidden in maps. A tool without a context knob would be wrong half the time.
 
@@ -181,9 +185,11 @@ For a unique item, world A is "the quest rule shows it" and world B is "fall thr
 
 This is exhaustive over the possibilities, not a heuristic. `uncertain` now means precisely what it should: **the possible worlds genuinely disagree**, so the answer is not knowable. Where the worlds agree on visibility but differ on *styling*, visibility is reported as decided and the style is flagged as not fully determined.
 
-Branching is bounded: cap the number of `unknown` branch points explored per item (16). Beyond the cap, return `uncertain` — and say so, rather than silently truncating the search.
+> **Amended (implementation).** "Branching is bounded: cap the `unknown` branch points explored per item (16)" — there is no cap, because there is no search. Visibility from block *i* onward depends only on *i*, so the reachable-visibility set is an exact linear dynamic program over the blocks. The cap it replaced was reporting a *resource limit* as if it were an answer: a chain of 20 ambiguous `Continue` blocks that provably all lead to the same visibility came back `uncertain`. The per-item **world** enumeration (classes × 2^facts) is still bounded, and an item exceeding it is still reported `uncertain` and said so — never silently sampled.
 
-**Genuinely undecidable conditions** (no context can settle them): `HasExplicitMod`, `UnidentifiedItemTier`, `GemLevel`, `DropLevel`, `IsVaalUnique`, `HasVaalUniqueMod`, `Height`, `Width`, `BaseArmour`, `BaseEvasion`, `BaseEnergyShield`, and `BaseType` against a pattern-item. These produce `unknown` — which the two-world search then resolves wherever the worlds agree.
+**Genuinely undecidable conditions** (no context can settle them): `HasExplicitMod`, and `BaseType` against a pattern-item. These produce `unknown` — which the two-world search then resolves wherever the worlds agree.
+
+**A third source of `unknown`: an unevaluatable block.** Per Error handling below, a body line the parser cannot read marks its block *unevaluatable*. Such a block can neither be confidently matched nor confidently skipped, so it is an `unknown` branch point like any other — **never** an unconditional match. (Dropping the unreadable line and firing the block anyway is how a `Show` gated on an unknown keyword silently became a `Show` for everything.)
 
 Operator semantics that must be implemented exactly, not normalised:
 
@@ -230,10 +236,17 @@ Bucket each item:
 |--------|---------|
 | `onlyTheirsShows` | they show it, I hide it — **drops I am missing** |
 | `onlyMineShows` | I show it, they hide it |
-| `bothShowDiffer` | both show it, but style or sound differs |
-| `bothShowSame` | identical treatment |
-| `bothHide` | both hide it |
-| `uncertain` | outcome depends on a condition the engine cannot decide |
+| `bothShowDiffer` | **both show it**, but style or sound differs |
+| `bothShowSame` | both show it, identical treatment |
+| `bothHide` | both hide it (styling of a hidden item is invisible in game, so it is not compared) |
+| `agreeVisibilityUnknown` | **no difference** — identical behaviour in every world — but the visibility itself varies between worlds, so *what* they agree on is not knowable |
+| `uncertain` | the comparison itself depends on something the engine cannot decide |
+
+> **Amended (final review).** `agreeVisibilityUnknown` is new, and it exists because the bucket and the *visibility* are two different questions. The original six treated a `bothShowSame` world and a `bothHide` world as compatible evidence and silently preferred `show` — so **556 of the real filter's 944 “both show, same styling” rows were items neither filter is known to show,** while the Uncertain tile read 0. The comparison was sound (they *do* agree in every world); the label and the totals were not.
+>
+> Consequently the strictness totals credit a filter with **showing** an item only when its visibility is decided — the same answer in every world — *and* that answer is `show`. Self-compared against the real filter this reads 388 shown / 220 hidden / 562 visibility-unknowable, which are exactly the numbers the evaluator alone reports for the same items. The comparator may not claim to know more than the evaluator does.
+>
+> `bothShowDiffer` means **both filters SHOW it**. A hide/hide pair with differing style is `bothHide`: real `Hide` blocks carry `SetFontSize`/`SetTextColor` extensively and none of it is visible in game.
 
 Plus per-category totals (currency, uniques, waystones, gear, …) for the strictness summary.
 

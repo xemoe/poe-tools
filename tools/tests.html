@@ -41,9 +41,13 @@
  drop.addEventListener('drop', async e => {
    e.preventDefault();
    const file = e.dataTransfer.files && e.dataTransfer.files[0];
+   // Go through render() -- never write a FAIL <li> straight into the list. Doing
+   // that left the PREVIOUS run's "32/32 passed" summary sitting above a failure,
+   // i.e. a test harness reporting green while showing a red row. A harness that
+   // misreports is worse than no harness.
    if (!file) {
-     document.getElementById('goldens').innerHTML =
-       '<li class="fail">FAIL — no file found in the drop payload; drop the .filter file itself</li>';
+     render([{ name: 'no file found in the drop payload; drop the .filter file itself', pass: false }],
+            document.getElementById('goldens'));
      return;
    }
    const text = await file.text();

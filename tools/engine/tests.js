@@ -87,14 +87,55 @@ FC.test('unrecognized keyword in a disabled block is surfaced, not dropped, not 
   FC.assertEq(r.unparsed, [], 'never silently dropped into unparsed either');
   FC.assertEq(r.ambiguousDisabled.length, 1, 'the unrecognized keyword is surfaced, not discarded');
   FC.assertEq(r.ambiguousDisabled[0].text, '#\tFutureCondition == "Z"', 'surfaced line text');
-  FC.assertEq(r.ambiguousDisabled[0].blockLine, 1, 'surfaced entry points back at its block header');
+  // A DISABLED block is inert in the game -- there is nothing to evaluate, so an
+  // unreadable line in one does not make it unevaluatable.
+  FC.assertEq(r.blocks[0].unevaluatable, false, 'a disabled block is never unevaluatable -- it never runs');
 });
 
-FC.test('unrecognized keyword in an enabled block still lands in unparsed', () => {
-  const r = FC.parseFilter('Show\n\tFutureCondition == "Z"\n');
-  FC.assertEq(r.unparsed.length, 1, 'unparsed count');
-  FC.assertEq(r.unparsed[0].line, 2, 'line number');
+// CRITICAL 1 REGRESSION (final review). An unrecognized keyword inside an
+// ENABLED block used to be DELETED from the block: `parseBody` returned null and
+// the line went to `unparsed` only. The block then silently LOST a restriction,
+// so a `Show` gated on a keyword this parser does not know became an
+// UNCONDITIONAL `Show` and over-matched every item its remaining conditions
+// allowed -- the tool confidently reporting something false. The line now stays
+// ON the block AND is still reported in `unparsed` for the banner. Both.
+FC.test('unrecognized keyword in an enabled block lands in unparsed AND stays on the block, marking it unevaluatable', () => {
+  const r = FC.parseFilter('Show\n\tBaseType == "Gold"\n\tFutureCondition == "Z"\n');
+  FC.assertEq(r.unparsed.length, 1, 'still surfaced in the banner list');
+  FC.assertEq(r.unparsed[0].line, 3, 'line number');
   FC.assertEq(r.ambiguousDisabled, [], 'enabled blocks never populate ambiguousDisabled');
+  FC.assertEq(r.blocks[0].unevaluatable, true, 'the block carrying it is unevaluatable');
+  FC.assertEq(r.blocks[0].unrecognized.length, 1, 'the line is KEPT on the block, never dropped');
+  FC.assertEq(r.blocks[0].unrecognized[0].keyword, 'FutureCondition', 'with its parsed shape');
+  FC.assertEq(r.blocks[0].unrecognized[0].unevaluatable, true, 'and marked as the reason a block cannot be evaluated');
+  FC.assertEq(r.blocks[0].conditions.length, 1, 'the recognized conditions are unaffected');
+});
+
+FC.test('CRITICAL 1: an unevaluatable block is an UNKNOWN branch point -- never an unconditional match', () => {
+  // Without the fix the `HasImplicitMod` line vanished and this Show fired for
+  // every item: `Silver` would have been confidently reported SHOWN.
+  const { blocks } = FC.parseFilter(
+    'Show\n\tHasImplicitMod >= 6\n\tSetFontSize 40\nHide\n\tBaseType == "Gold"\n'
+  );
+  const item = { name: 'Gold', classCandidates: null, isPattern: false };
+  const o = FC.evaluate(blocks, item, EVAL_CTX);
+  FC.assertEq(o.visibility, 'uncertain',
+    'World A (the unreadable condition holds) shows it; World B (it does not) falls to the Hide -- honestly uncertain, NOT a confident show');
+  FC.assertTrue(o.uncertainBecause.some(c => c.unevaluatable),
+    'and it says WHY: an unevaluatable block, not a mystery');
+});
+
+FC.test('CRITICAL 1: a definitely-false sibling condition still rules an unevaluatable block out', () => {
+  // An unreadable line can only ever ADD a restriction (a block matches iff ALL
+  // its conditions do), so it can never rescue a block another condition already
+  // ruled out. This must stay DECIDED, not become uncertain.
+  const { blocks } = FC.parseFilter(
+    'Show\n\tBaseType == "Silver"\n\tHasImplicitMod >= 6\nHide\n\tBaseType == "Gold"\n'
+  );
+  const item = { name: 'Gold', classCandidates: null, isPattern: false };
+  const o = FC.evaluate(blocks, item, EVAL_CTX);
+  FC.assertEq(o.visibility, 'hide', 'BaseType == "Silver" is definitely false for Gold -- the block cannot fire, unreadable line or not');
+  FC.assertTrue(!o.styleUncertain, 'and nothing about the style is in doubt either');
 });
 
 FC.test('a keyword-shaped prose comment inside a disabled block does not become a condition', () => {
@@ -430,23 +471,32 @@ FC.test('the Class tri-state over a candidate set: partial overlap is uncertain,
 // reason -- `AlwaysShow True` (0.5/POE2_0_0_5.filter:1890) sits in a block
 // gated only by Rarity + a 21-class equipment allowlist, so as an unknown it
 // poisoned every equipment item, the same failure mode TwiceCorrupted caused.
-// The genuinely-undecidable set that remains is HasExplicitMod (still
+// AMENDED A THIRD TIME (final review): BaseArmour/BaseEvasion/BaseEnergyShield
+// are removed from UNDECIDABLE too. Leaving them there was not conservatism, it
+// was a CRASH: compare.js never enumerated them as world facts, so FC.evaluate
+// returned 'uncertain' inside a world the comparator believes is fully pinned,
+// FC.compare threw engineBugError, and the UI showed "Internal error" with NO
+// RESULTS AT ALL. They are documented-valid PoE2 keywords and appear 72x in the
+// real filter's disabled blocks -- one FilterBlade toggle from being live. They
+// are pinnable numeric item states exactly like Width/Height, so they are
+// Context knobs now (see the regression test further down).
+//
+// The genuinely-undecidable set that remains is HasExplicitMod alone (still
 // blanket-'unknown' for any caller that does not independently pin a specific
-// instance -- see evaluator.js's `FC.hasExplicitModKey` mechanism) plus
-// BaseArmour/BaseEvasion/BaseEnergyShield (no base-defence table exists;
-// zero enabled occurrences in the real filter today).
+// instance -- see evaluator.js's `FC.hasExplicitModKey` mechanism), plus the two
+// undecidables that are not KEYWORDS at all and so cannot live in this set:
+// BaseType against a pattern-item, and a block the parser had to mark
+// `unevaluatable`.
 FC.test('FC.UNDECIDABLE is exposed as the produced interface artifact and contains only the genuinely undecidable keywords', () => {
   FC.assertTrue(FC.UNDECIDABLE instanceof Set, 'must be a Set');
-  for (const kw of ['HasExplicitMod', 'BaseArmour', 'BaseEvasion', 'BaseEnergyShield']) {
-    FC.assertTrue(FC.UNDECIDABLE.has(kw), `${kw} must be undecidable`);
-  }
-  FC.assertEq(FC.UNDECIDABLE.size, 4, 'exactly these 4, no more, no fewer');
+  FC.assertTrue(FC.UNDECIDABLE.has('HasExplicitMod'), 'HasExplicitMod must be undecidable');
+  FC.assertEq(FC.UNDECIDABLE.size, 1, 'exactly this one, no more, no fewer');
 });
 
-FC.test('TwiceCorrupted, Mirrored, Identified, AnyEnchantment, WaystoneTier, AlwaysShow, UnidentifiedItemTier, GemLevel, DropLevel, Width, Height, IsVaalUnique and HasVaalUniqueMod are NOT undecidable -- they are context-driven (the fix)', () => {
+FC.test('TwiceCorrupted, Mirrored, Identified, AnyEnchantment, WaystoneTier, AlwaysShow, UnidentifiedItemTier, GemLevel, DropLevel, Width, Height, IsVaalUnique, HasVaalUniqueMod, BaseArmour, BaseEvasion and BaseEnergyShield are NOT undecidable -- they are context-driven (the fix)', () => {
   for (const kw of ['TwiceCorrupted', 'Mirrored', 'Identified', 'AnyEnchantment', 'WaystoneTier',
     'AlwaysShow', 'UnidentifiedItemTier', 'GemLevel', 'DropLevel', 'Width', 'Height',
-    'IsVaalUnique', 'HasVaalUniqueMod']) {
+    'IsVaalUnique', 'HasVaalUniqueMod', 'BaseArmour', 'BaseEvasion', 'BaseEnergyShield']) {
     FC.assertTrue(!FC.UNDECIDABLE.has(kw), `${kw} must no longer be in UNDECIDABLE`);
   }
 });
@@ -647,7 +697,6 @@ FC.test('DP: a long chain of 30+ unknown Continue blocks that all lead to the sa
   const item = { name: 'X', classCandidates: null, isPattern: false };
   const o = FC.evaluate(blocks, item, EVAL_CTX);
   FC.assertEq(o.visibility, 'hide', 'no block ever decides (all 35 carry Continue) -- falls through to the end-of-file default, DECIDED, not uncertain');
-  FC.assertEq(o.branchCapHit, false, 'there is no cap left to hit -- the flag always reads false now');
   FC.assertTrue(o.styleUncertain, 'style is still genuinely unpinned: any of the 35 blocks might or might not have applied its actions on the way -- a separate concern from the (decided) visibility');
 });
 
@@ -727,7 +776,6 @@ FC.golden('a real unique base whose own tier HIDES it stays honestly uncertain (
   const o = FC.evaluate(blocks, giantMaul, { ...FC.DEFAULT_CONTEXT, rarity: 'Unique' });
   FC.assertEq(o.visibility, 'uncertain',
     'World A (L282 might show it) and World B (its own real t3 tier, L3961, Hides it) genuinely disagree -- this must stay uncertain, not default to show');
-  FC.assertEq(o.branchCapHit, false, 'a real disagreement, not a resource limit');
 });
 
 // Measures the headline number precisely, across the WHOLE real 379-name set
@@ -815,7 +863,6 @@ FC.golden('a generic Rare Iron Ring stand-in end-to-end: now FULLY DECIDED at bo
   const maps = FC.evaluate(blocks, item, { ...FC.DEFAULT_CONTEXT, areaLevel: 82 });
   FC.assertEq(maps.visibility, 'hide', 'AlwaysShow/UnidentifiedItemTier-gated rules definitively fail to match at their Context defaults, so the walk falls straight through to the endgame rare hide layer -- decided, no guess');
   FC.assertEq(maps.uncertainBecause, [], 'nothing left to explain -- the class is pinned and no HasExplicitMod condition is on this item\'s path');
-  FC.assertEq(maps.branchCapHit, false, 'no cap exists any more to hit');
 
   const lvl = FC.evaluate(blocks, item, { ...FC.DEFAULT_CONTEXT, areaLevel: 30 });
   FC.assertEq(lvl.visibility, 'show', 'while levelling, a real levelling-rare-jewellery tier decides it directly');
@@ -877,7 +924,6 @@ FC.golden('the REAL derived "Iron Ring" (not the synthetic stand-in) is genuinel
 
   const maps = FC.evaluate(blocks, ironRing, { ...FC.DEFAULT_CONTEXT, areaLevel: 82 });
   FC.assertEq(maps.visibility, 'uncertain', 'a genuine disagreement between the final hide-layer (:5149) and the unconditional catch-all Show (:5165) -- proven exhaustively, not a resource limit');
-  FC.assertEq(maps.branchCapHit, false, 'no cap exists any more to hit');
   FC.assertTrue(maps.uncertainBecause.some(c => c.keyword === 'Class' && c.line === 5150), 'the Class condition of the :5149 final hide-layer is among the branching reasons');
   FC.assertTrue(maps.uncertainBecause.every(c => c.keyword === 'Class' || c.keyword === 'HasExplicitMod'), 'AlwaysShow/UnidentifiedItemTier must no longer appear as branching reasons -- they are pinned by Context now');
 
@@ -948,17 +994,21 @@ FC.golden('the real L2251 Class+AreaLevel gate decides Iron Ring exactly as desi
 FC.golden('endgame show/hide/uncertain counts are pinned against the real filter (regression guard, re-measured after replacing the capped search with an exact linear DP)', (text) => {
   const { blocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([blocks]);
-  let show = 0, hide = 0, uncertain = 0, branchCapHit = 0, styleUncertain = 0;
+  let show = 0, hide = 0, uncertain = 0, styleUncertain = 0;
   for (const item of items) {
     const o = FC.evaluate(blocks, item, EVAL_CTX);
     if (o.visibility === 'show') show++; else if (o.visibility === 'hide') hide++; else uncertain++;
-    if (o.branchCapHit) branchCapHit++;
     if (o.styleUncertain) styleUncertain++;
   }
   FC.assertEq(items.length, 1170, 'total derived items');
   FC.assertEq({ show, hide, uncertain }, { show: 388, hide: 220, uncertain: 562 }, 'endgame (Rarity Rare) visibility counts -- identical to the capped search, now PROVEN rather than measured-under-a-limit');
-  FC.assertEq(branchCapHit, 0, 'ZERO items report a branch cap -- there is no search left to truncate, so the flag is always false');
-  console.log('endgame visibility counts', { total: items.length, show, hide, uncertain, branchCapHit, styleUncertain });   // surfaced in the UI too
+  // These three numbers are the SAME 388 / 220 / 562 the comparator now reports
+  // as bothShowSame / bothHide / agreeVisibilityUnknown when the real filter is
+  // compared against itself -- as they must be: comparing a filter with itself
+  // can decide exactly the items the filter alone can decide, and no more. Before
+  // the final review's totals fix, the comparator claimed 944 decidedly-shown
+  // items against this very measurement's 388.
+  console.log('endgame visibility counts', { total: items.length, show, hide, uncertain, styleUncertain });   // surfaced in the UI too
 });
 
 // Every item with ANY class evidence at all (classCandidates non-null) now decides cleanly --
@@ -1027,20 +1077,36 @@ FC.test('both show X with different SetFontSize -> bothShowDiffer', () => {
 // the sentinel "some other class" world, BOTH fall through to the identical
 // Hide tier. The two filters AGREE in every world -- decidedly no
 // difference -- even though the item's own visibility is never resolved.
-FC.test('THE KEY ONE: unresolvable-class item, identical quest-exemption + identical Hide tier in both filters -> bothShowSame/bothHide, never uncertain', () => {
+//
+// AMENDED (final review -- IMPORTANT 5). This test used to assert
+// `bothShowSame`, and that label was FALSE: the two filters do agree in every
+// world (which is the load-bearing claim, and it is preserved), but they agree
+// on an outcome that is 'show' in one world and 'hide' in another. Nobody knows
+// whether this item is shown. The old bucket loop treated bothShowSame and
+// bothHide worlds as compatible and silently PREFERRED 'show' -- so the row was
+// labelled "Both show it, same styling" and counted into BOTH filters' "shows"
+// totals, for an item NEITHER filter is known to show. On the real filter that
+// mislabelled 556 rows and inflated the headline from 388 to 944.
+//
+// `agreeVisibilityUnknown` says exactly, and only, what is true: no difference,
+// visibility not knowable. It is emphatically NOT `uncertain` -- the comparison
+// itself is decided.
+FC.test('THE KEY ONE: unresolvable-class item, identical quest-exemption + identical Hide tier in both filters -> agreement, never uncertain', () => {
   const text = 'Show\n\tClass == "Instance Local Items" "Quest Items"\nHide\n\tBaseType == "Ghost Maul"\n';
   const A = FC.parseFilter(text).blocks;
   const B = FC.parseFilter(text).blocks;   // parsed separately -- NOT the same array reference, on purpose
   const item = { name: 'Ghost Maul', classCandidates: null, isPattern: false };
   const r = FC.compare(A, B, [item], EVAL_CTX);
-  FC.assertTrue(r.rows[0].bucket === 'bothShowSame' || r.rows[0].bucket === 'bothHide',
-    `verdict-vs-verdict would call this 'uncertain'; same-world comparison must call it bothShowSame/bothHide (they agree in every world), got ${r.rows[0].bucket}`);
-  // Measured (pinned, not just "one of the two"): the "Instance Local
-  // Items"/"Quest Items" worlds both show it; the sentinel world both hide
-  // it. The tie-break convention (report 'bothShowSame' if ANY world shows
-  // agreement that way) makes this specific construction decide bothShowSame.
-  FC.assertEq(r.rows[0].bucket, 'bothShowSame', 'measured outcome of this exact construction');
-  FC.assertEq(r.buckets.uncertain.length, 0, 'never uncertain');
+  FC.assertEq(r.buckets.uncertain.length, 0, 'never uncertain -- they agree in every world');
+  FC.assertEq(r.buckets.onlyMineShows.length + r.buckets.onlyTheirsShows.length + r.buckets.bothShowDiffer.length, 0,
+    'and it is not a difference in any direction either');
+  FC.assertEq(r.rows[0].bucket, 'agreeVisibilityUnknown',
+    'the quest worlds show it, the sentinel world hides it: the filters AGREE, but on WHAT is not knowable -- so it must not be labelled "both show"');
+  FC.assertEq(r.rows[0].visibilityDecided, false, 'the visibility itself is not decided');
+  FC.assertEq(r.rows[0].mineVisibility, null, 'so neither side gets a visibility');
+  FC.assertEq(r.totals.mineShown, 0, 'and neither side may be credited with SHOWING it');
+  FC.assertEq(r.totals.theirsShown, 0, 'same, the other side');
+  FC.assertEq(r.totals.visibilityUnknowable, 1, 'it is counted, plainly, as what it is');
 });
 
 // Worlds genuinely DISAGREE on the bucket -- the filters differ only inside
@@ -1128,8 +1194,9 @@ FC.golden('ACCEPTANCE TEST: comparing the real filter against itself yields zero
   FC.assertEq(r.buckets.bothShowDiffer.length, 0, 'a filter cannot style-differ from itself');
   FC.assertEq(r.buckets.uncertain.length, 0,
     'ZERO uncertain -- the model must never report a filter as disagreeing with itself, even for the 562 items whose OWN verdict is genuinely unknowable in isolation');
-  FC.assertEq(r.buckets.bothShowSame.length + r.buckets.bothHide.length, 1170,
-    'every item lands in agreement (bothShowSame + bothHide covers the whole pool)');
+  FC.assertEq(
+    r.buckets.bothShowSame.length + r.buckets.bothHide.length + r.buckets.agreeVisibilityUnknown.length, 1170,
+    'every item lands in one of the three AGREEMENT buckets (bothShowSame + bothHide + agreeVisibilityUnknown covers the whole pool)');
   FC.assertEq(r.boundExceededItems, 0, 'the classes x 2^facts bound is never exceeded on the real filter -- nothing was silently sampled or reported uncertain via the bound');
 
   console.log('same-world self-comparison runtime (ms)', elapsed,
@@ -1138,17 +1205,23 @@ FC.golden('ACCEPTANCE TEST: comparing the real filter against itself yields zero
 });
 
 // GOLDEN: pin the exact bucket counts for the real filter vs itself, as a
-// regression guard -- measured directly, not assumed. 388/220 were the raw
-// per-item show/hide split from evaluate() alone (Task 4); the same-world
-// comparator's bothShowSame/bothHide split is different (944/226) because
-// many of the 562 items whose OWN verdict is unresolvable in isolation
-// nonetheless get FULLY DECIDED once class (and, this task, HasExplicitMod)
-// are pinned per world, and land on the SAME decided answer for both sides
-// (trivially, since it's the same filter) -- folded into bothShowSame/
-// bothHide here, never left 'uncertain'. RE-VERIFIED unchanged after this
-// task's world-enumeration changes (Bug 2's class-pool fix, HasExplicitMod
-// fact pinning): still exactly 944/226, because self-comparing anything
-// against itself can never disagree, however many worlds are explored.
+// regression guard -- measured directly, not assumed.
+//
+// RE-MEASURED AND RE-PINNED (final review -- IMPORTANT 5). This used to read
+// 944 / 226 / 0. Those buckets were reached by treating a `bothShowSame` world
+// and a `bothHide` world as compatible evidence and silently PREFERRING 'show',
+// so 556 items whose visibility genuinely varies between worlds were filed under
+// "Both show it, same styling" and counted into both filters' shown totals --
+// while the Uncertain tile read 0. The comparison was sound (they DO agree in
+// every world); the label and the totals were not.
+//
+// The split is now 388 / 220 / 562, and those are not new numbers: they are
+// EXACTLY the show / hide / uncertain split FC.evaluate alone reports for the
+// same 1170 items at the same context (see the "endgame show/hide/uncertain
+// counts" golden above). That identity is the point -- comparing a filter
+// against itself can decide precisely the items the filter alone can decide, and
+// not one more. What has NOT changed, and must never change: zero differences,
+// zero uncertain.
 FC.golden('same-world self-comparison bucket counts are pinned against the real filter (regression guard)', (text) => {
   const { blocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([blocks, blocks]);
@@ -1159,11 +1232,14 @@ FC.golden('same-world self-comparison bucket counts are pinned against the real 
     onlyTheirsShows: 0,
     onlyMineShows: 0,
     bothShowDiffer: 0,
-    bothShowSame: 944,
-    bothHide: 226,
+    bothShowSame: 388,
+    bothHide: 220,
+    agreeVisibilityUnknown: 562,
     uncertain: 0,
   }, 'exact bucket counts, self-comparison');
-  FC.assertEq(r.totals, { mineShown: 944, theirsShown: 944, uncertain: 0, total: 1170 }, 'per-filter totals agree with each other, self-comparison');
+  FC.assertEq(r.totals, {
+    mineShown: 388, theirsShown: 388, visibilityUnknowable: 562, uncertain: 0, total: 1170,
+  }, 'per-filter totals agree with each other, self-comparison -- and credit each filter ONLY with the items it is KNOWN to show');
 });
 
 // GOLDEN: the comparator can also detect a REAL difference on the real
@@ -1612,4 +1688,371 @@ FC.golden('measures duplicate type|tier keys across every $type->-tagged block i
   // different count) when the real filter is compared against itself.
   const d = FC.ruleDiff(blocks, blocks);
   FC.assertEq(d.duplicateKeys.length, duplicateKeyCount, 'FC.ruleDiff reports exactly the same duplicate-key count independently measured here');
+});
+
+// ---------------------------------------------------------------------------
+// FINAL-REVIEW REGRESSIONS
+//
+// Six ways the tool stated something FALSE. Every one was proven with a concrete
+// repro before it was fixed, and every repro is pinned below. The project's
+// central promise -- "a confident wrong answer is worse than an honest 'I don't
+// know'" -- is exactly what each of these violated.
+// ---------------------------------------------------------------------------
+
+// CRITICAL 1. An unrecognized keyword inside an ENABLED block was DROPPED from
+// the block, so the block silently lost a restriction and OVER-MATCHED, and
+// rulediff's sig() never saw it either. BOTH channels went silent on a real
+// difference. (The parser- and evaluator-level regressions for this live up in
+// the parser section; this is the end-to-end one the reviewer proved.)
+FC.test('REGRESSION 1: two filters differing ONLY in an unrecognized keyword are NOT reported identical', () => {
+  const mk = n => 'Show # $type->x $tier->a\n\tBaseType == "Gold"\n\tHasImplicitMod >= ' + n +
+                  '\n\tSetFontSize 40\nHide # $type->y $tier->b\n\tBaseType == "Gold"\n';
+  const A = FC.parseFilter(mk(6)).blocks;
+  const B = FC.parseFilter(mk(1)).blocks;
+  const r = FC.compare(A, B, [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);
+
+  // Before the fix: bothShowSame, AND ruleDiff.changed === 0. Silent twice.
+  FC.assertEq(r.buckets.bothShowSame.length, 0, 'must NOT be reported as identical treatment');
+  FC.assertEq(r.rows[0].bucket, 'uncertain',
+    'the gating line cannot be read, so neither filter can be evaluated through that block -- honestly uncertain');
+  FC.assertEq(FC.ruleDiff(A, B).changed.length, 1,
+    'and the rule-level diff must SEE the difference (it is part of sig() now), not report zero changes');
+});
+
+// CRITICAL 2. "Both sides styleUncertain + the same canonical style => they
+// agree" -- structurally the same unsound rule already deleted for visibility.
+// The two canonical styles are equal PRECISELY BECAUSE both walks skipped the
+// same ambiguous block; sameStyle proves nothing there.
+//
+// Reaching that code path now requires an ambiguity the comparator cannot pin,
+// which after the BaseArmour fix means an `unevaluatable` block (or a pattern
+// item). The construction is otherwise the reviewer's: identical filters except
+// red-vs-blue behind a condition nothing can decide.
+FC.test('REGRESSION 2: identical filters except red-vs-blue behind an undecidable condition are NOT reported bothShowSame', () => {
+  const mk = c => 'Show\n\tBaseType == "Gold"\n\tHasImplicitMod >= 6\n\tSetTextColor ' + c +
+                  '\n\tContinue\nShow\n\tBaseType == "Gold"\n';
+  const A = FC.parseFilter(mk('255 0 0 255')).blocks;
+  const B = FC.parseFilter(mk('0 0 255 255')).blocks;
+  const r = FC.compare(A, B, [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);
+  const row = r.rows[0];
+  FC.assertTrue(row.a.styleUncertain && row.b.styleUncertain, 'both canonical style walks skipped the ambiguous block');
+  FC.assertEq(JSON.stringify(row.a.style), JSON.stringify(row.b.style),
+    'and so both landed on the IDENTICAL canonical style -- which is exactly why concluding agreement from it is unsound');
+  FC.assertEq(row.bucket, 'uncertain', 'must be honestly uncertain, never bothShowSame');
+  FC.assertEq(r.buckets.bothShowSame.length, 0, 'nothing may land in the agreement bucket here');
+});
+
+// CRITICAL 2, the backstop. A non-pattern item may never carry an unpinned
+// STYLE (not merely an unpinned visibility) inside a world the comparator
+// believes is fully pinned. If it does, the world enumeration has a hole --
+// report it LOUDLY. This simulates exactly the BaseArmour bug: a keyword
+// FC.evaluate answers 'unknown' for that FC.compare never enumerated as a fact.
+FC.test('REGRESSION 2: the engine-bug backstop fires on an UNPINNED STYLE, not just an unpinned visibility', () => {
+  const hole = () => [{
+    kind: 'Show', enabled: true, tag: null, line: 1, raw: 'Show',
+    conditions: [{ keyword: 'FutureUndecidableKeyword', op: '>=', values: ['1'], line: 2, raw: '' }],
+    // Continue keeps VISIBILITY decided (both worlds resume at the same next
+    // block), so ONLY the style is unpinned -- the case the old throw missed.
+    actions: [{ keyword: 'SetFontSize', op: null, values: ['45'] },
+              { keyword: 'Continue', op: null, values: [] }],
+    unrecognized: [], unevaluatable: false,
+  }, {
+    kind: 'Show', enabled: true, tag: null, line: 9, raw: 'Show',
+    conditions: [], actions: [], unrecognized: [], unevaluatable: false,
+  }];
+  const item = [{ name: 'Gold', classCandidates: null, isPattern: false }];
+  let threw = false;
+  try { FC.compare(hole(), hole(), item, EVAL_CTX); }
+  catch (e) { threw = true; FC.assertTrue(/UNPINNED STYLE/.test(e.message), 'and it says which invariant broke'); }
+  FC.assertTrue(threw, 'an unpinnable style on a non-pattern item is an ENGINE BUG -- throw, never silently bucket it');
+});
+
+// IMPORTANT 3. BaseArmour / BaseEvasion / BaseEnergyShield were marked
+// UNDECIDABLE but never enumerated as world facts, so FC.compare threw
+// engineBugError and the UI showed "Internal error" with NO RESULTS AT ALL.
+// They are Context knobs now (defaults 0), exactly like Width / Height /
+// DropLevel. They are documented-valid PoE2 keywords and appear 72x in the real
+// filter's disabled blocks -- one FilterBlade toggle from being live.
+FC.test('REGRESSION 3: a BaseArmour/BaseEvasion/BaseEnergyShield-bearing filter does not crash the comparator', () => {
+  const text = 'Show\n\tBaseType == "Gold"\n\tBaseArmour >= 100\n\tBaseEvasion >= 5\n\tBaseEnergyShield >= 5\n' +
+               '\tSetTextColor 255 0 0 255\nHide\n\tBaseType == "Gold"\n';
+  const A = FC.parseFilter(text).blocks;
+  const B = FC.parseFilter(text).blocks;
+  const r = FC.compare(A, B, [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);   // used to THROW
+  FC.assertEq(r.rows[0].bucket, 'bothHide',
+    'at the default context (all three 0) the gate is decidedly FALSE -- decided, not uncertain, and above all not a crash');
+  FC.assertEq(r.rows[0].visibilityDecided, true, 'and the visibility is genuinely decided');
+  for (const kw of ['baseArmour', 'baseEvasion', 'baseEnergyShield']) {
+    FC.assertEq(FC.DEFAULT_CONTEXT[kw], 0, kw + ' is a context knob with default 0');
+  }
+});
+
+FC.test('REGRESSION 3: with the BaseArmour knob set, a difference behind it is DETECTED (not merely "not crashed")', () => {
+  const mk = c => 'Show\n\tBaseType == "Gold"\n\tBaseArmour >= 100\n\tSetTextColor ' + c +
+                  '\nShow\n\tBaseType == "Gold"\n\tSetTextColor 1 1 1 255\n';
+  const A = FC.parseFilter(mk('255 0 0 255')).blocks;
+  const B = FC.parseFilter(mk('0 0 255 255')).blocks;
+  const item = [{ name: 'Gold', classCandidates: null, isPattern: false }];
+
+  // baseArmour 0: the gate is FALSE, the block cannot fire in EITHER filter, and
+  // both fall through to the identical second Show. The two filters really do
+  // treat this item identically under this context -- a DECIDED, correct answer,
+  // not the old "both skipped an ambiguous block, so call it agreement".
+  FC.assertEq(FC.compare(A, B, item, EVAL_CTX).rows[0].bucket, 'bothShowSame',
+    'the differing block is dead under this context -- correctly, decidedly, no difference');
+
+  // baseArmour 150: the gate is TRUE, the block fires, and red-vs-blue is a real
+  // user-visible difference -- which the tool now REPORTS instead of burying it
+  // behind an unpinnable style.
+  FC.assertEq(FC.compare(A, B, item, { ...EVAL_CTX, baseArmour: 150 }).rows[0].bucket, 'bothShowDiffer',
+    'with the knob set, the difference is decided and DETECTED');
+});
+
+// IMPORTANT 4. Items BOTH FILTERS HIDE were reported as "Both show it, styled
+// differently": classifyWorld fell through to bothShowDiffer whenever visibility
+// matched but style did not -- INCLUDING hide/hide. Real Hide blocks carry
+// SetFontSize / SetTextColor extensively, and a hidden item's styling is
+// invisible in game.
+FC.test('REGRESSION 4: a style difference on a block BOTH filters HIDE is bothHide, never bothShowDiffer', () => {
+  const mk = size => 'Hide\n\tBaseType == "Gold"\n\tSetFontSize ' + size + '\n\tSetTextColor 0 0 0 255\n';
+  const A = FC.parseFilter(mk(40)).blocks;
+  const B = FC.parseFilter(mk(45)).blocks;
+  const r = FC.compare(A, B, [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'bothHide', 'both filters hide it -- the font size is invisible in game');
+  FC.assertEq(r.buckets.bothShowDiffer.length, 0, 'and it must NOT be headlined as "Both show it, styled differently"');
+  FC.assertEq(r.totals.mineShown, 0, 'nor inflate either filter\'s "shows" total');
+  FC.assertEq(r.totals.theirsShown, 0, 'same, the other side');
+});
+
+// IMPORTANT 5. The strictness totals counted items whose visibility is
+// unknowable. The bucket loop treated a bothShowSame world and a bothHide world
+// as compatible evidence and silently PREFERRED 'show'. The COMPARISON was sound
+// ("they agree in every world") -- the LABEL and the TOTALS were not.
+FC.test('REGRESSION 5: agreement on an outcome that varies between worlds is NOT "both show", and is not counted as shown', () => {
+  // The item's class is unresolvable. World "Quest Items": both filters show it.
+  // Sentinel world: both fall through to the identical Hide. They agree in every
+  // world -- but on WHAT is not knowable.
+  const text = 'Show\n\tClass == "Quest Items"\nHide\n\tBaseType == "Ghost Maul"\n';
+  const A = FC.parseFilter(text).blocks;
+  const B = FC.parseFilter(text).blocks;
+  const r = FC.compare(A, B, [{ name: 'Ghost Maul', classCandidates: null, isPattern: false }], EVAL_CTX);
+  const row = r.rows[0];
+
+  FC.assertEq(row.bucket, 'agreeVisibilityUnknown', 'a bucket that says exactly, and only, what is true');
+  FC.assertEq(r.buckets.bothShowSame.length, 0, 'NOT "Both show, same styling" -- nobody knows that it is shown');
+  FC.assertEq(r.buckets.uncertain.length, 0, 'but NOT uncertain either: the comparison itself IS decided -- no difference');
+  FC.assertEq(row.visibilityDecided, false, 'the visibility is not decided...');
+  FC.assertEq(row.mineVisibility, null, '...so neither side gets one');
+  FC.assertEq(row.theirsVisibility, null, '...on either side');
+  FC.assertEq(r.totals, { mineShown: 0, theirsShown: 0, visibilityUnknowable: 1, uncertain: 0, total: 1 },
+    'and neither filter may be credited with SHOWING an item nobody knows is shown');
+});
+
+FC.test('REGRESSION 5: a DECIDED visibility still counts, and visibilityDecided is not just "the bucket agreed"', () => {
+  // Same shape, but the item's class IS resolved, so every world agrees on the
+  // visibility itself. This must still be a plain, confident bothShowSame.
+  const text = 'Show\n\tClass == "Quest Items"\nHide\n\tBaseType == "Ghost Maul"\n';
+  const A = FC.parseFilter(text).blocks;
+  const B = FC.parseFilter(text).blocks;
+  const item = [{ name: 'Ghost Maul', classCandidates: ['Quest Items'], isPattern: false }];
+  const r = FC.compare(A, B, item, EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'bothShowSame', 'the class is pinned, so the visibility is decided: both show it');
+  FC.assertEq(r.rows[0].visibilityDecided, true, 'decided');
+  FC.assertEq(r.rows[0].mineVisibility, 'show', 'and it is a show');
+  FC.assertEq(r.totals, { mineShown: 1, theirsShown: 1, visibilityUnknowable: 0, uncertain: 0, total: 1 },
+    'a DECIDEDLY shown item is still counted as shown -- the fix must not throw the baby out');
+});
+
+// IMPORTANT 6. `SetTextColor 255 0 0` and `SetTextColor 255 0 0 255` are the
+// SAME COLOUR in game (docs/filter-dsl.md: "a missing 4th component is not a
+// bug"; the real filter carries 123 RGB-form colour lines). Comparing the raw
+// arrays fabricated style differences at scale against another author's filter
+// -- which is the tool's whole purpose.
+FC.test('REGRESSION 6: RGB and RGBA forms of the same colour are NOT a style difference', () => {
+  const A = FC.parseFilter('Show\n\tBaseType == "Gold"\n\tSetTextColor 255 0 0\n\tSetBorderColor 1 2 3\n\tSetBackgroundColor 4 5 6\n').blocks;
+  const B = FC.parseFilter('Show\n\tBaseType == "Gold"\n\tSetTextColor 255 0 0 255\n\tSetBorderColor 1 2 3 255\n\tSetBackgroundColor 4 5 6 255\n').blocks;
+  const r = FC.compare(A, B, [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'bothShowSame', 'identical colours, written two equally-valid ways');
+  FC.assertEq(r.buckets.bothShowDiffer.length, 0, 'no fabricated style difference');
+  FC.assertEq(r.rows[0].a.style.textColor, [255, 0, 0, 255], 'colours are canonicalised to explicit RGBA');
+});
+
+FC.test('REGRESSION 6: a real alpha difference is still a difference (the normalisation must not flatten alpha)', () => {
+  const A = FC.parseFilter('Show\n\tBaseType == "Gold"\n\tSetBackgroundColor 20 20 0 0\n').blocks;
+  const B = FC.parseFilter('Show\n\tBaseType == "Gold"\n\tSetBackgroundColor 20 20 0\n').blocks;
+  const r = FC.compare(A, B, [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'bothShowDiffer',
+    'alpha 0 (invisible) vs implicit alpha 255 (opaque) genuinely differ -- the real filter uses `20 20 0 0` on 30 Hide blocks ON PURPOSE');
+});
+
+FC.test('REGRESSION 6: a missing SetFontSize and an explicit default SetFontSize are the same style', () => {
+  const A = FC.parseFilter('Show\n\tBaseType == "Gold"\n\tSetTextColor 1 2 3 255\n').blocks;
+  const B = FC.parseFilter('Show\n\tBaseType == "Gold"\n\tSetFontSize 32\n\tSetTextColor 1 2 3 255\n').blocks;
+  const r = FC.compare(A, B, [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'bothShowSame',
+    'the engine default (32) and an explicit 32 are the same item in game -- this used to make a bothShowDiffer row whose "Differs in" cell was EMPTY');
+  FC.assertEq(r.rows[0].a.style.fontSize, 32, 'the baseline style carries the real default, not null');
+});
+
+// MINOR. An unhandled condition SHAPE must be 'unknown', never a confident
+// false. `Rarity` with an operator AND several values tested only values[0] and
+// returned a confident answer for input it does not actually understand.
+FC.test('REGRESSION (minor): Rarity with an operator AND multiple values is unknown, never a confident false', () => {
+  const item = { name: 'X' };
+  FC.assertEq(FC.matchCondition({ keyword: 'Rarity', op: '>=', values: ['Magic', 'Rare'] }, item, EVAL_CTX), 'unknown',
+    'an operator with several values is a shape this engine does not understand -- it must say so');
+  FC.assertEq(FC.matchCondition({ keyword: 'Rarity', op: '>=', values: ['Nonsense'] }, item, EVAL_CTX), 'unknown',
+    'an unknown rarity word is not a confident false either');
+  // The shapes it DOES understand still decide, exactly as before.
+  FC.assertEq(FC.matchCondition({ keyword: 'Rarity', op: null, values: ['Normal', 'Rare'] }, item, EVAL_CTX), true,
+    'the bare space-separated set form (117/117 lines in the real filter) still decides');
+  FC.assertEq(FC.matchCondition({ keyword: 'Rarity', op: '>=', values: ['Magic'] }, item, EVAL_CTX), true,
+    'and the single-value operator form still decides');
+});
+
+// MINOR. EnableDropSound was parsed but had no case in applyActions, so it could
+// never clear a DisableDropSound set earlier in a Continue chain.
+FC.test('REGRESSION (minor): EnableDropSound clears a DisableDropSound set by an earlier Continue block', () => {
+  const { blocks } = FC.parseFilter(
+    'Show\n\tBaseType == "Gold"\n\tDisableDropSound True\n\tContinue\nShow\n\tBaseType == "Gold"\n\tEnableDropSound True\n'
+  );
+  const o = FC.evaluate(blocks, { name: 'Gold', classCandidates: null, isPattern: false }, EVAL_CTX);
+  FC.assertEq(o.style.disableDropSound, false, 'the filter explicitly re-enabled the drop sound -- the engine must honour it');
+});
+
+// DEAD CODE. Each of these was confirmed read by nothing before removal; pinning
+// their absence stops them growing back.
+FC.test('dead code stays dead: branchCapHit, FC.CONDITIONS/FC.ACTIONS, classCandidatesByName, row.boundExceeded, ambiguousDisabled[].blockLine', () => {
+  const { blocks, ambiguousDisabled } = FC.parseFilter('#Show\n#\tFutureCondition == "Z"\n');
+  const o = FC.evaluate(blocks, { name: 'X', classCandidates: null, isPattern: false }, EVAL_CTX);
+  FC.assertTrue(!('branchCapHit' in o), 'FC.evaluate no longer reports a cap that cannot be hit');
+  FC.assertTrue(FC.CONDITIONS === undefined && FC.ACTIONS === undefined, 'the parser keyword sets are private');
+  FC.assertTrue(!('blockLine' in ambiguousDisabled[0]), 'ambiguousDisabled entries carry no unrendered blockLine');
+  const derived = FC.deriveItemSet([FC.parseFilter('Show\n\tBaseType == "Gold"\n\tClass == "Currency"\n').blocks]);
+  FC.assertTrue(!('classCandidatesByName' in derived), 'deriveItemSet no longer exports its debugging map');
+  const r = FC.compare(FC.parseFilter('Show\n\tBaseType == "Gold"\n').blocks,
+                       FC.parseFilter('Show\n\tBaseType == "Gold"\n').blocks,
+                       [{ name: 'Gold', classCandidates: null, isPattern: false }], EVAL_CTX);
+  FC.assertTrue(!('boundExceeded' in r.rows[0]), 'rows carry no per-row boundExceeded (only the aggregate is read)');
+  FC.assertEq(r.boundExceededItems, 0, 'the aggregate IS still reported');
+});
+
+// ---------------------------------------------------------------------------
+// FINAL-REVIEW GOLDENS -- the same fixes, against the REAL filter (read-only;
+// every modified variant below is an in-memory string copy, never a write).
+// ---------------------------------------------------------------------------
+
+// IMPORTANT 4, on the real filter. The reviewer's exact repro: SetFontSize
+// 40 -> 45 at L3611, inside an ENABLED essence Hide tier. It used to put 48 rows
+// in bothShowDiffer -- ALL 48 of them items BOTH filters HIDE -- headline the
+// tile "48 Styled differently", and push mineShown from 944 to 992.
+//
+// The control it is compared against is the real filter vs a SEPARATELY PARSED
+// identical copy (not the `blocksA === blocksB` self-compare shortcut), so the
+// only variable is the one changed line.
+FC.golden('REGRESSION 4 (real filter): changing SetFontSize inside an enabled HIDE tier (L3611) changes NOTHING in the item comparison', (text) => {
+  const lines = text.split(/\r?\n/);
+  FC.assertEq(lines[3610], 'SetFontSize 40', 'L3611 is the line the reviewer flipped (guards against the filter shifting under us)');
+  const modified = lines.slice();
+  modified[3610] = 'SetFontSize 45';
+
+  const A = FC.parseFilter(text).blocks;
+  const control = FC.parseFilter(text).blocks;              // identical, parsed separately
+  const B = FC.parseFilter(modified.join('\r\n')).blocks;   // in-memory copy -- the file is never touched
+  const { items } = FC.deriveItemSet([A, B]);
+
+  const rc = FC.compare(A, control, items, FC.DEFAULT_CONTEXT);
+  const rm = FC.compare(A, B, items, FC.DEFAULT_CONTEXT);
+  const counts = r => { const o = {}; for (const k of Object.keys(r.buckets)) o[k] = r.buckets[k].length; return o; };
+
+  FC.assertEq(rm.buckets.bothShowDiffer.length, 0,
+    'ZERO items may be reported "Both show it, styled differently" -- every one of the 48 this used to report is an item BOTH filters HIDE');
+  FC.assertEq(rm.totals.mineShown, 388, 'and the "Yours shows" total must not move (it used to jump 944 -> 992)');
+  FC.assertEq(rm.totals.theirsShown, 388, 'same, the other side');
+  FC.assertEq(counts(rm), counts(rc), 'the whole bucket split is IDENTICAL to the unmodified control -- a hide-block style change is invisible in game');
+  FC.assertEq(rm.totals, rc.totals, 'and so are all the totals');
+
+  // It is still a real edit to the file, and the RULE-level diff still says so.
+  // "No visible difference" is not the same claim as "no change".
+  FC.assertEq(FC.ruleDiff(A, B).changed.length, 1,
+    'the rule diff still reports the edit -- the text changed, only its in-game EFFECT is nil');
+});
+
+// IMPORTANT 3, on the real filter. The three defence keywords appear 72x, all
+// inside disabled blocks today. Enabling one is a single FilterBlade toggle --
+// and used to mean "Internal error, no results at all". This enables one in an
+// in-memory copy and confirms the comparator survives AND stays honest.
+FC.golden('REGRESSION 3 (real filter): a BaseArmour block promoted from disabled to ENABLED does not crash the comparator', (text) => {
+  FC.assertTrue(/^#\tBaseArmour > 0$/m.test(text), 'the real filter carries disabled BaseArmour lines (L703)');
+
+  const A = FC.parseFilter(text).blocks;
+  // In memory only: bolt a live BaseArmour-gated Show onto a copy of the filter.
+  const B = FC.parseFilter('Show # $type->armourtest $tier->x\n\tBaseType == "Gold"\n\tBaseArmour > 0\n' +
+                           '\tSetTextColor 255 0 0 255\n' + text).blocks;
+  const { items } = FC.deriveItemSet([A, B]);
+  const r = FC.compare(A, B, items, FC.DEFAULT_CONTEXT);   // used to THROW engineBugError -> "Internal error", no results
+  FC.assertEq(r.totals.total, items.length, 'every item still got an answer');
+  FC.assertEq(r.boundExceededItems, 0, 'and none of them via the bound');
+
+  // baseArmour defaults to 0, so `BaseArmour > 0` is decidedly false and the
+  // bolted-on block cannot fire: the two filters are behaviourally identical.
+  FC.assertEq(r.buckets.onlyMineShows.length + r.buckets.onlyTheirsShows.length + r.buckets.bothShowDiffer.length, 0,
+    'at baseArmour 0 the added block is dead -- decidedly no behavioural difference');
+
+  // Set the knob and the added block goes live -- and the tool DETECTS it.
+  const r2 = FC.compare(A, B, items, { ...FC.DEFAULT_CONTEXT, baseArmour: 500 });
+  FC.assertTrue(r2.buckets.onlyTheirsShows.length + r2.buckets.bothShowDiffer.length > 0,
+    'with baseArmour 500 the added Show fires and the difference is DETECTED, not swallowed');
+});
+
+// IMPORTANT 5, on the real filter. The headline number the Strictness view used
+// to print. 944 of 1170 items were labelled "Both show, same styling" -- but 556
+// of those 944 are items NEITHER filter is known to show, while the Uncertain
+// tile read 0.
+FC.golden('REGRESSION 5 (real filter): the strictness totals credit a filter ONLY with items it is KNOWN to show', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks, blocks]);
+  const r = FC.compare(blocks, blocks, items, FC.DEFAULT_CONTEXT);
+
+  FC.assertEq(r.totals.mineShown, 388, 'only the DECIDEDLY shown items (was 944 -- 556 of them unknowable)');
+  FC.assertEq(r.totals.visibilityUnknowable, 562, 'and the unknowable ones are counted, plainly, as unknowable');
+  FC.assertEq(r.totals.mineShown + r.buckets.bothHide.length + r.totals.visibilityUnknowable, 1170,
+    'decided-show + decided-hide + unknowable accounts for every derived item');
+
+  // The load-bearing cross-check: these are EXACTLY the numbers FC.evaluate
+  // reports for the same items on its own (388 show / 220 hide / 562 uncertain,
+  // pinned in the "endgame show/hide/uncertain counts" golden). Comparing a
+  // filter against itself can decide precisely what the filter alone can decide.
+  let show = 0, hide = 0, unknown = 0;
+  for (const item of items) {
+    const o = FC.evaluate(blocks, item, FC.DEFAULT_CONTEXT);
+    if (o.visibility === 'show') show++; else if (o.visibility === 'hide') hide++; else unknown++;
+  }
+  FC.assertEq({ show, hide, unknown }, { show: r.totals.mineShown, hide: r.buckets.bothHide.length,
+                                        unknown: r.totals.visibilityUnknowable },
+    'the comparator claims to know exactly what the evaluator knows -- no more');
+});
+
+// IMPORTANT 6, on the real filter: 123 colour lines are written in the RGB form.
+// Against another author's filter (the tool's whole purpose) comparing them raw
+// fabricates style differences at scale. Rewriting every RGB colour line in a
+// copy to its explicit-alpha RGBA equivalent must be a NO-OP.
+FC.golden('REGRESSION 6 (real filter): rewriting all 123 RGB colour lines to explicit RGBA is not a difference', (text) => {
+  const RGB = /^(\s*)(SetTextColor|SetBorderColor|SetBackgroundColor)(\s+\d+\s+\d+\s+\d+)\s*$/;
+  let rewritten = 0;
+  const modified = text.split(/\r?\n/).map(l => {
+    const m = RGB.exec(l);
+    if (!m) return l;
+    rewritten++;
+    return m[1] + m[2] + m[3] + ' 255';
+  }).join('\r\n');
+  FC.assertEq(rewritten, 123, 'the real filter has 123 RGB-form colour lines (docs/filter-dsl.md)');
+
+  const A = FC.parseFilter(text).blocks;
+  const B = FC.parseFilter(modified).blocks;   // in-memory copy only
+  const { items } = FC.deriveItemSet([A, B]);
+  const r = FC.compare(A, B, items, FC.DEFAULT_CONTEXT);
+  FC.assertEq(r.buckets.bothShowDiffer.length, 0,
+    'ZERO fabricated style differences -- `255 0 0` and `255 0 0 255` are the same colour in game');
+  FC.assertEq(r.buckets.onlyMineShows.length + r.buckets.onlyTheirsShows.length, 0, 'and no visibility differences either');
 });

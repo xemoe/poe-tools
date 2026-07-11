@@ -222,7 +222,7 @@
     <h2 class="h">Context &mdash; what kind of item is being checked</h2>
     <div class="ctxrow" id="ctxPrimary"></div>
     <details class="advanced">
-      <summary>Advanced context (13 more fields &mdash; rarely touched, but each one can change what a filter does)</summary>
+      <summary>Advanced context (16 more fields &mdash; rarely touched, but each one can change what a filter does)</summary>
       <div class="ctxgrid" id="ctxAdvanced"></div>
     </details>
     <div class="ctxactions">
@@ -287,7 +287,15 @@
     { id: 'ctxWidth',               key: 'width',                   label: 'Width',                   type: 'int',  group: 'adv' },
     { id: 'ctxHeight',              key: 'height',                  label: 'Height',                  type: 'int',  group: 'adv' },
     { id: 'ctxIsVaalUnique',        key: 'isVaalUnique',            label: 'Is Vaal unique',          type: 'bool', group: 'adv' },
-    { id: 'ctxHasVaalUniqueMod',    key: 'hasVaalUniqueMod',        label: 'Has Vaal unique mod',     type: 'bool', group: 'adv' }
+    { id: 'ctxHasVaalUniqueMod',    key: 'hasVaalUniqueMod',        label: 'Has Vaal unique mod',     type: 'bool', group: 'adv' },
+    // Promoted from "undecidable" to real knobs (final review). Left undecidable
+    // they made the comparator THROW -- the UI showed "Internal error" and no
+    // results at all -- because nothing ever pinned them. They are valid PoE2
+    // keywords and sit in 72 disabled lines of the real filter, one FilterBlade
+    // toggle from being live.
+    { id: 'ctxBaseArmour',          key: 'baseArmour',              label: 'Base armour',             type: 'int',  group: 'adv' },
+    { id: 'ctxBaseEvasion',         key: 'baseEvasion',             label: 'Base evasion',            type: 'int',  group: 'adv' },
+    { id: 'ctxBaseEnergyShield',    key: 'baseEnergyShield',        label: 'Base energy shield',      type: 'int',  group: 'adv' }
   ];
 
   var TABS = [
@@ -481,6 +489,11 @@
         blocks: parsed.blocks,
         unparsed: parsed.unparsed,
         ambiguousDisabled: parsed.ambiguousDisabled,
+        // Blocks carrying a line this engine could not read. They are NOT
+        // skipped and NOT evaluated as if the line were absent (that silently
+        // turned a conditional Show into an unconditional one) -- they become
+        // an unknown branch point, and they are LISTED here, not merely counted.
+        unevaluatable: parsed.blocks.filter(function (b) { return b.enabled && b.unevaluatable; }),
         activeCount: activeCount,
         totalCount: parsed.blocks.length,
         looksLikeFilter: parsed.blocks.length > 0
@@ -624,6 +637,23 @@
     }).join('') + '</ul>';
   }
 
+  // The blocks that carry an unreadable line, each with the line(s) in question
+  // and the tag that identifies the rule. The design doc is explicit: "An unknown
+  // condition keyword marks its block unevaluatable; the block is LISTED rather
+  // than skipped." A bare count of lines is not a list of blocks.
+  function unevaluatableListHtml(slot, label) {
+    var f = state[slot];
+    if (!f || !f.looksLikeFilter || !f.unevaluatable.length) return '';
+    return '<p class="tiny">' + esc(label) + ':</p><ul class="tiny">' + f.unevaluatable.map(function (b) {
+      var tag = (b.tag && b.tag.type) ? (' <code>' + esc(b.tag.type) + (b.tag.tier ? '/' + esc(b.tag.tier) : '') + '</code>') : '';
+      var lines = b.unrecognized.map(function (n) {
+        return '<li>L' + n.line + ': <code>' + esc(String(n.raw).trim()) + '</code></li>';
+      }).join('');
+      return '<li>L' + b.line + ' <b>' + esc(b.kind) + '</b>' + tag +
+        ' &mdash; cannot be evaluated:<ul>' + lines + '</ul></li>';
+    }).join('') + '</ul>';
+  }
+
   function renderBanners() {
     var el = document.getElementById('banners');
     var html = '';
@@ -638,10 +668,17 @@
     });
     var unparsedTotal = (state.A && state.A.looksLikeFilter ? state.A.unparsed.length : 0) +
                         (state.B && state.B.looksLikeFilter ? state.B.unparsed.length : 0);
+    var unevalTotal = (state.A && state.A.looksLikeFilter ? state.A.unevaluatable.length : 0) +
+                      (state.B && state.B.looksLikeFilter ? state.B.unevaluatable.length : 0);
     if (unparsedTotal > 0) {
       html += '<details class="banner warn"><summary>' + unparsedTotal +
-        ' lines not understood — results may be incomplete</summary>' +
-        unparsedListHtml('A', 'Yours') + unparsedListHtml('B', 'Theirs') + '</details>';
+        ' line(s) not understood, in ' + unevalTotal + ' rule(s) that therefore cannot be evaluated' +
+        '</summary>' +
+        '<p class="tiny">These rules are neither assumed to match nor assumed to be skipped: every item they could ' +
+        'affect is reported <b>uncertain</b> rather than guessed. Nothing was dropped.</p>' +
+        unevaluatableListHtml('A', 'Yours') + unevaluatableListHtml('B', 'Theirs') +
+        unparsedListHtml('A', 'All unreadable lines, yours') + unparsedListHtml('B', 'All unreadable lines, theirs') +
+        '</details>';
     }
     var ambigTotal = (state.A && state.A.looksLikeFilter ? state.A.ambiguousDisabled.length : 0) +
                      (state.B && state.B.looksLikeFilter ? state.B.ambiguousDisabled.length : 0);
@@ -715,10 +752,14 @@
     if (!rows.length) return '<p class="muted">No items are shown by both filters with different styling.</p>';
     var body = rows.map(function (row) {
       var diffs = styleDiffSummary(row.a.style, row.b.style);
+      // A bothShowDiffer row must always be able to SAY what differs. If it
+      // cannot, the row itself is not trustworthy -- say that, rather than print
+      // an empty cell and let the reader assume the tool knows something.
+      var diffText = diffs.length ? diffs.join(', ') : 'styling differs (see both chips)';
       return '<tr><td>' + esc(row.item.name) + (row.item.isPattern ? ' <span class="tiny muted">(pattern)</span>' : '') + '</td>' +
         '<td>' + renderOutcomeChip(row.item, row.a) + decidedInfo(row.a) + '</td>' +
         '<td>' + renderOutcomeChip(row.item, row.b) + decidedInfo(row.b) + '</td>' +
-        '<td class="tiny muted">' + esc(diffs.join(', ')) + '</td></tr>';
+        '<td class="tiny muted">' + esc(diffText) + '</td></tr>';
     }).join('');
     return '<table class="rowtable"><thead><tr><th>Item</th><th>Yours</th><th>Theirs</th><th>Differs in</th></tr></thead><tbody>' + body + '</tbody></table>';
   }
@@ -727,22 +768,38 @@
     return '<tr><td>' + esc(name) + '</td><td>' + n + '</td><td class="muted">' + esc(meaning) + '</td></tr>';
   }
 
+  // "Yours shows N" is a CLAIM, and it must only be made about items whose
+  // visibility this tool actually knows. It used to be derived from the agreement
+  // buckets -- which counted every item the two filters merely AGREED about,
+  // including items whose visibility varies between possible worlds and which
+  // NEITHER filter is known to show. On the real filter that reported "Yours
+  // shows 944" when only 388 were decidably shown, while the Uncertain tile read
+  // zero. The unknowable count is now stated plainly, next to the totals it
+  // qualifies, not left to be inferred.
   function renderStrictView() {
     var r = state.result, t = r.totals, b = r.buckets;
     return (
       '<div class="stattiles">' +
-        statTile(t.mineShown, 'Yours shows') +
-        statTile(t.theirsShown, 'Theirs shows') +
+        statTile(t.mineShown, 'Yours shows (known)') +
+        statTile(t.theirsShown, 'Theirs shows (known)') +
+        statTile(t.visibilityUnknowable, 'Visibility unknowable', 'tile-uncertain') +
         statTile(t.uncertain, 'Uncertain', 'tile-uncertain') +
         statTile(t.total, 'Total derived items') +
       '</div>' +
+      '<p class="uncertain-note"><b>' + t.visibilityUnknowable + ' of ' + t.total + ' items have a visibility this tool cannot pin down</b> ' +
+        'under this context — usually because the item\'s class cannot be resolved from the filters alone, so it is shown in one ' +
+        'possible world and hidden in another. They are <em>not</em> counted in either “shows” total above: a filter is only ' +
+        'credited with showing an item when every possible world agrees that it does. Where the two filters behave the same way ' +
+        'in every world, that is still reported as “no difference” — we know they agree, we just do not know what they agree on.</p>' +
       '<table class="rowtable"><thead><tr><th>Bucket</th><th>Count</th><th>Meaning</th></tr></thead><tbody>' +
         bucketRow('Only theirs shows', b.onlyTheirsShows.length, 'They show it, you hide it.') +
         bucketRow('Only yours shows', b.onlyMineShows.length, 'You show it, they hide it.') +
         bucketRow('Both show, styled differently', b.bothShowDiffer.length, 'Both filters show it, but color, size, icon or sound differ.') +
-        bucketRow('Both show, same styling', b.bothShowSame.length, 'Both filters treat it identically.') +
-        bucketRow('Both hide', b.bothHide.length, 'Neither filter shows it.') +
-        bucketRow('Uncertain', b.uncertain.length, 'Cannot be decided from a base name alone under this context.') +
+        bucketRow('Both show, same styling', b.bothShowSame.length, 'Both filters show it and treat it identically.') +
+        bucketRow('Both hide', b.bothHide.length, 'Neither filter shows it. (Styling on a hidden item is invisible in game, so it is not compared.)') +
+        bucketRow('Same, but visibility unknowable', b.agreeVisibilityUnknown.length,
+          'No difference — the two filters behave identically in every possible world — but whether the item is shown at all cannot be determined.') +
+        bucketRow('Uncertain', b.uncertain.length, 'The two filters may or may not differ: the answer depends on something this tool cannot decide.') +
       '</tbody></table>' +
       '<p class="tiny muted">Diagnostics: ' + r.worldClassCount + ' distinct class string(s) pooled from both filters, ' +
         r.worldsEvaluated + ' after de-duplication, ' + r.hasExplicitModFactCount + ' distinct HasExplicitMod fact(s), ' +

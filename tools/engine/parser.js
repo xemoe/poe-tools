@@ -9,8 +9,6 @@ window.FC = window.FC || {};
   const ACTIONS = new Set(['SetFontSize','SetTextColor','SetBorderColor','SetBackgroundColor',
     'PlayEffect','MinimapIcon','CustomAlertSound','CustomAlertSoundOptional','PlayAlertSound',
     'PlayAlertSoundPositional','DisableDropSound','EnableDropSound','Continue']);
-  FC.CONDITIONS = CONDITIONS;
-  FC.ACTIONS = ACTIONS;
 
   const HEADER = /^(#?)(Show|Hide)\b\s*(?:#(.*))?$/;
 
@@ -28,15 +26,23 @@ window.FC = window.FC || {};
   // HasExplicitMod uses an UNSPACED operator+value (>=7) — the regex must allow it.
   const BODY_RE = /^\s*([A-Za-z]+)\s*(==|>=|<=|=|>|<)?\s*(.*)$/;
 
-  // True iff `line` is even SHAPED like a directive (leading keyword-like word),
-  // regardless of whether that word is on the CONDITIONS/ACTIONS whitelist. Used
-  // to tell "cannot possibly be a directive" (banners, punctuation-led notes)
-  // apart from "keyword-shaped but not a recognized keyword" — the two need
-  // different handling inside disabled blocks (see parseFilter below).
-  function looksLikeDirective(line) {
-    return BODY_RE.test(line);
-  }
-
+  // Splits a body line into { kind, node }.
+  //
+  //   kind 'condition' | 'action' — a recognized keyword.
+  //   kind 'unrecognized'         — keyword-SHAPED, but not on either whitelist.
+  //                                 Returned, never swallowed: the caller decides
+  //                                 what to do with it (see parseFilter).
+  //   null                        — not even shaped like a directive (a banner,
+  //                                 a punctuation-led note): cannot be a directive
+  //                                 in any filter.
+  //
+  // The 'unrecognized' kind is load-bearing. It used to be `null`, and the
+  // enabled-block path then DROPPED the line from the block entirely — so a
+  // `Show` gated on a keyword this parser does not know silently became an
+  // UNCONDITIONAL `Show`, over-matching every item the block's other conditions
+  // allowed. That is the tool confidently stating something false, which is the
+  // one failure mode this project exists to prevent. Unrecognized lines now stay
+  // ON the block (`block.unrecognized`) and mark it `unevaluatable: true`.
   function parseBody(line, lineNo) {
     const m = BODY_RE.exec(line);
     if (!m) return null;
@@ -50,7 +56,21 @@ window.FC = window.FC || {};
     const node = { keyword, op, values, line: lineNo, raw: line };
     if (CONDITIONS.has(keyword)) return { kind: 'condition', node };
     if (ACTIONS.has(keyword))    return { kind: 'action',    node };
-    return null;
+    return { kind: 'unrecognized', node };
+  }
+
+  // Records an unrecognized body line on its (enabled) block. `unevaluatable`
+  // is what evaluator.js keys off: a block carrying a line the parser could not
+  // understand can neither be confidently matched NOR confidently skipped, so it
+  // becomes an UNKNOWN branch point (both worlds explored) rather than silently
+  // losing a restriction. The node is also marked `unevaluatable: true` so the
+  // evaluator's `uncertainBecause` list, and compare.js's engine-bug backstop,
+  // can tell honest "we do not understand this line" uncertainty apart from a
+  // genuine hole in the comparator's world enumeration.
+  function recordUnrecognized(block, node) {
+    node.unevaluatable = true;
+    block.unrecognized.push(node);
+    block.unevaluatable = true;
   }
 
   FC.parseFilter = function (text) {
@@ -66,7 +86,8 @@ window.FC = window.FC || {};
       const h = HEADER.exec(line.trim());
       if (h) {
         cur = { kind: h[2], enabled: h[1] !== '#', tag: parseTag(h[3]),
-                conditions: [], actions: [], line: lineNo, raw: line };
+                conditions: [], actions: [], unrecognized: [], unevaluatable: false,
+                line: lineNo, raw: line };
         blocks.push(cur);
         continue;
       }
@@ -102,11 +123,17 @@ window.FC = window.FC || {};
           const candidate = trimmed.replace(/^#\s?/, '');
           const parsed = parseBody(candidate, lineNo);
           const spacedComment = /^#[ ]/.test(trimmed);
-          if (parsed && !spacedComment) {
+          if (parsed && parsed.kind !== 'unrecognized' && !spacedComment) {
             if (parsed.kind === 'condition') cur.conditions.push(parsed.node);
             else                             cur.actions.push(parsed.node);
-          } else if (looksLikeDirective(candidate)) {
-            ambiguousDisabled.push({ line: lineNo, text: line, blockLine: cur.line });
+          } else if (parsed) {
+            // Keyword-SHAPED but either unrecognized, or shaped like the hand-
+            // authored '# word' comment convention: structurally indistinguishable
+            // from a real-but-unknown disabled directive. Surfaced, never
+            // fabricated into a condition and never discarded. (A DISABLED block
+            // is inert in the game, so this does not make it unevaluatable — there
+            // is nothing to evaluate.)
+            ambiguousDisabled.push({ line: lineNo, text: line });
           }
           // else: doesn't even look like a directive — an ordinary comment.
         }
@@ -115,9 +142,24 @@ window.FC = window.FC || {};
 
       if (!cur) continue;                           // body line before any block
       const parsed = parseBody(line, lineNo);
-      if (!parsed) { unparsed.push({ line: lineNo, text: line }); continue; }
-      if (parsed.kind === 'condition') cur.conditions.push(parsed.node);
-      else                             cur.actions.push(parsed.node);
+      if (!parsed) {
+        // Not even directive-shaped, yet it sits inside a block body. We cannot
+        // rule out that it restricts the block, so the block is unevaluatable —
+        // the honest answer, and the same one an unrecognized keyword gets.
+        unparsed.push({ line: lineNo, text: line });
+        recordUnrecognized(cur, { keyword: null, op: null, values: [], line: lineNo, raw: line });
+        continue;
+      }
+      if (parsed.kind === 'condition')   cur.conditions.push(parsed.node);
+      else if (parsed.kind === 'action') cur.actions.push(parsed.node);
+      else {
+        // An unrecognized keyword in an ENABLED block. It stays ON the block
+        // (so the block over-matches nothing and rulediff's sig() can still see
+        // it) AND is reported in `unparsed` for the "N lines not understood"
+        // banner. Both, not either.
+        unparsed.push({ line: lineNo, text: line });
+        recordUnrecognized(cur, parsed.node);
+      }
     }
     return { blocks, unparsed, ambiguousDisabled };
   };

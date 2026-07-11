@@ -153,7 +153,6 @@ window.FC = window.FC || {};
 
     return {
       items,
-      classCandidatesByName,   // debugging aid only — name -> resolved class set for names that have one
       coverage: {
         total: items.length,
         singleCandidate,

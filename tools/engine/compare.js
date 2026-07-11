@@ -37,17 +37,30 @@
 //     independent boolean fact (see reachableFactKeys below).
 //
 // There is NO "both uncertain therefore they agree" rule anywhere in this
-// file. It does not exist, on purpose (design doc, this task, step 3):
-// within a fully-enumerated world nothing is uncertain for a non-pattern
-// item — if FC.evaluate ever disagrees, that is a bug in the enumeration
-// (an undecidable condition this design failed to account for), and it is
-// reported loudly (thrown), never silently folded into an agreement bucket.
-// The one narrow exception is a PATTERN item's own BaseType-vs-pattern
-// ambiguity (design doc: "genuinely undecidable in principle"), which is
-// reported honestly as `uncertain`, and the one narrow OPTIMIZATION is a
-// literal self-comparison (`blocksA === blocksB`): comparing a value to
-// itself is provably never a difference, however its own residual pattern
-// ambiguity would eventually resolve, with no heuristic involved at all.
+// file. It does not exist, on purpose (design doc, step 3): within a
+// fully-enumerated world nothing is uncertain for a non-pattern item — if
+// FC.evaluate ever disagrees, that is a bug in the enumeration (an undecidable
+// condition this design failed to account for), and it is reported loudly
+// (thrown — see assertPinned), never silently folded into an agreement bucket.
+//
+// THE FINAL REVIEW FOUND THAT RULE STILL ALIVE IN THE STYLE DIMENSION, and it
+// is now dead there too: "both sides' style is unpinned, but their canonical
+// styles happen to match, so they agree" is unsound for exactly the same reason
+// — the styles match BECAUSE both walks skipped the same ambiguous block. Two
+// filters identical except red-vs-blue behind an undecidable condition compared
+// as `bothShowSame`. See classifyWorld.
+//
+// Exactly two things may legitimately leave a side un-pinned:
+//   - a PATTERN item's own BaseType-vs-pattern ambiguity (design doc:
+//     "genuinely undecidable in principle"), and
+//   - a block the parser had to mark `unevaluatable` (a body line this engine
+//     cannot read, surfaced to the user in a banner).
+// Both are reported honestly as `uncertain`. Everything else throws.
+//
+// The one narrow OPTIMIZATION is a literal self-comparison (`blocksA ===
+// blocksB`): comparing a value to itself is provably never a difference,
+// however its own residual ambiguity would eventually resolve, with no heuristic
+// involved at all.
 window.FC = window.FC || {};
 (function (FC) {
   // A class value guaranteed not to collide with any real class name in
@@ -211,43 +224,83 @@ window.FC = window.FC || {};
     return worlds;
   }
 
-  // Classifies a SINGLE, fully-decided world's pairing (a = mine, b =
-  // theirs). Both sides must already be decided (never 'uncertain') by the
-  // time this is called for a non-pattern item — the caller enforces that
-  // (throws loudly otherwise) before ever reaching here; the one path that
-  // legitimately still reaches 'uncertain' here is a pattern item's own
-  // BaseType-vs-pattern ambiguity on one or both sides, honestly reported.
+  // Classifies a SINGLE world's pairing (a = mine, b = theirs). For a
+  // non-pattern item both sides are already proven fully pinned by the caller
+  // (assertPinned, below) — the only sides that legitimately arrive here
+  // un-pinned are a pattern item's BaseType-vs-pattern ambiguity, and a block
+  // the parser had to mark `unevaluatable`. Both are reported honestly.
   function classifyWorld(a, b) {
     if (a.visibility === 'uncertain' || b.visibility === 'uncertain') return 'uncertain';
-    if (a.visibility === b.visibility
-        && a.styleUncertain === b.styleUncertain
-        && sameStyle(a.style, b.style)) {
-      return a.visibility === 'hide' ? 'bothHide' : 'bothShowSame';
+
+    if (a.visibility !== b.visibility) {
+      return a.visibility === 'show' ? 'onlyMineShows' : 'onlyTheirsShows';
     }
-    if (a.visibility === 'hide' && b.visibility === 'show') return 'onlyTheirsShows';
-    if (a.visibility === 'show' && b.visibility === 'hide') return 'onlyMineShows';
-    // Both show (or both hide, but styled differently isn't possible when
-    // visibility differs) with styling that textually differs. If either
-    // side's canonical style walk skipped an ambiguous block on the way to
-    // its decision, the true style (once that ambiguity resolves) might
-    // still match -- report honestly rather than assert a confident
-    // difference that might not survive resolution.
+
+    // BOTH HIDE. A hidden item's styling is INVISIBLE IN GAME -- a Hide block's
+    // SetFontSize / SetTextColor / MinimapIcon change nothing the player can
+    // see, and real Hide blocks carry them extensively. This must be checked
+    // BEFORE any style comparison: falling through to `bothShowDiffer` on a
+    // hide/hide pair reported items that BOTH FILTERS HIDE under the headline
+    // "Both show it, styled differently", and inflated both filters' "shown"
+    // totals with them. (PROVEN: changing SetFontSize 40 -> 45 inside one real
+    // enabled essence Hide tier put 48 items in `bothShowDiffer`, every one of
+    // them hidden by both filters.)
+    if (a.visibility === 'hide') return 'bothHide';
+
+    // BOTH SHOW. If either side's canonical style walk SKIPPED an ambiguous
+    // block on the way to its decision, its style is not pinned -- and the two
+    // sides' canonical styles may then be equal PRECISELY BECAUSE both skipped
+    // the same ambiguous block. `sameStyle` proves nothing in that case, so
+    // agreement must never be concluded from it. (This is structurally the same
+    // unsound "both uncertain therefore they agree" rule already deleted for
+    // visibility -- it survived one more round here, in the style dimension:
+    // two filters identical except red-vs-blue behind an undecidable condition
+    // compared as `bothShowSame`.)
     if (a.styleUncertain || b.styleUncertain) return 'uncertain';
-    return 'bothShowDiffer';
+
+    return sameStyle(a.style, b.style) ? 'bothShowSame' : 'bothShowDiffer';
   }
 
-  function engineBugError(side, item, world, outcome) {
+  // An `unevaluatable` block is a line the parser told the user, in a banner,
+  // that it could not read. The uncertainty it causes is HONEST and SURFACED --
+  // it is not a hole in this comparator's world enumeration, so it must not
+  // trip the engine-bug backstop below. Any OTHER residual unknown inside a
+  // fully-pinned world IS such a hole.
+  const causedOnlyByUnevaluatable = (conds) =>
+    conds.length > 0 && conds.every(c => c && c.unevaluatable);
+
+  function engineBugError(side, item, world, outcome, what) {
     return new Error(
-      'FC.compare internal invariant violated: FC.evaluate returned \'uncertain\' for the ' +
+      'FC.compare internal invariant violated: FC.evaluate returned ' + what + ' for the ' +
       side + ' filter on a NON-PATTERN item ("' + item.name + '") inside a world this ' +
       'comparator believes is fully pinned -- classCandidates ' +
       JSON.stringify(world.classCandidates) + ', hasExplicitModFacts ' +
-      JSON.stringify(world.hasExplicitModFacts) + '. uncertainBecause: ' +
-      JSON.stringify((outcome.uncertainBecause || []).map(c => c.keyword + '@' + c.line)) + '. ' +
-      'Design doc "5. Comparator" (this task) requires zero uncertainty inside an enumerated ' +
-      'world for a non-pattern item -- the world enumeration is missing an undecidable ' +
-      'condition. This is a bug to fix, not a case to paper over with an agreement heuristic.'
+      JSON.stringify(world.hasExplicitModFacts) + '. because: ' +
+      JSON.stringify((outcome.styleUncertainBecause || []).map(c => c.keyword + '@' + c.line)) + '. ' +
+      'Design doc "5. Comparator" requires zero uncertainty inside an enumerated world for a ' +
+      'non-pattern item -- the world enumeration is missing an undecidable condition. This is a ' +
+      'bug to fix, not a case to paper over with an agreement heuristic.'
     );
+  }
+
+  // THE STRICT INVARIANT (design doc "5. Comparator", step 2), extended by the
+  // final review to cover STYLE as well as visibility. A non-pattern item's
+  // world has every unknown pinned, so FC.evaluate must decide -- BOTH what the
+  // filter does with the item AND how it styles it. If it cannot, the world
+  // enumeration is missing a fact, and that must be reported loudly rather than
+  // silently folded into an agreement bucket.
+  //
+  // MEASURED across all 23,232 non-pattern worlds of the real filter's
+  // self-comparison: `styleUncertain` is true ZERO times. `!isPattern =>
+  // !styleUncertain` is therefore a sound invariant on real input, and asserting
+  // it costs nothing -- while catching the next BaseArmour-shaped hole (a valid
+  // keyword the enumeration forgot) at the source instead of one layer down,
+  // where it can only manifest as a fabricated "they agree".
+  function assertPinned(side, item, world, outcome) {
+    if (world.isPattern) return;
+    if (causedOnlyByUnevaluatable(outcome.styleUncertainBecause || [])) return;
+    if (outcome.visibility === 'uncertain') throw engineBugError(side, item, world, outcome, "'uncertain'");
+    if (outcome.styleUncertain) throw engineBugError(side, item, world, outcome, 'an UNPINNED STYLE');
   }
 
   const DIFF_BUCKETS = new Set(['onlyTheirsShows', 'onlyMineShows', 'bothShowDiffer']);
@@ -277,7 +330,7 @@ window.FC = window.FC || {};
     const selfCompare = (blocksA === blocksB);
 
     const buckets = { onlyTheirsShows: [], onlyMineShows: [], bothShowDiffer: [],
-                      bothShowSame: [], bothHide: [], uncertain: [] };
+                      bothShowSame: [], bothHide: [], agreeVisibilityUnknown: [], uncertain: [] };
 
     let boundExceededItems = 0;
 
@@ -291,78 +344,113 @@ window.FC = window.FC || {};
       let sawShowSame = false, sawHide = false;
       let repA = null, repB = null, foundDecided = false;
 
-      if (!boundExceeded) {
-        for (const w of worlds) {
-          const a = FC.evaluate(blocksA, w, ctx);
-          const b = selfCompare ? a : FC.evaluate(blocksB, w, ctx);
+      // VISIBILITY DECIDEDNESS -- tracked per side, SEPARATELY from the bucket.
+      // The two are genuinely different questions and conflating them is what
+      // made the tool state something false: a row can AGREE in every world (a
+      // sound "no difference") while the visibility ITSELF varies between those
+      // worlds. The bucket loop below treated `bothShowSame` and `bothHide`
+      // worlds as compatible and silently PREFERRED 'show' -- so 556 of the real
+      // filter's 944 "Both show, same styling" rows were items NEITHER filter is
+      // known to show, while the Uncertain tile read 0. The comparison was
+      // sound; the LABEL and the TOTALS were not.
+      //
+      // `null` = no evidence yet; `false` = the worlds disagree (or one of them
+      // could not decide at all) -> the visibility is NOT knowable.
+      const seenVis = { mine: null, theirs: null };
+      const visDecided = { mine: !boundExceeded, theirs: !boundExceeded };
+      const noteVis = (side, vis) => {
+        if (vis === 'uncertain') { visDecided[side] = false; return; }
+        if (seenVis[side] === null) seenVis[side] = vis;
+        else if (seenVis[side] !== vis) visDecided[side] = false;
+      };
 
-          // THE STRICT INVARIANT (design doc, this task, step 2): a
-          // non-pattern item's world has EVERY unknown pinned (class +
-          // reachable HasExplicitMod facts), so FC.evaluate must decide. If
-          // it doesn't, that's a bug in the enumeration -- report it loudly,
-          // unconditionally (even under the selfCompare shortcut below,
-          // which would otherwise silently mask exactly this).
-          if (!w.isPattern) {
-            if (a.visibility === 'uncertain') throw engineBugError('mine', item, w, a);
-            if (b.visibility === 'uncertain') throw engineBugError('theirs', item, w, b);
-          }
+      // NOTE: every world is visited -- there is no early break. The old loop
+      // bailed out as soon as the BUCKET was forced to 'uncertain', which is
+      // sound for the bucket but leaves the visibility question half-answered,
+      // and the visibility answer is now reported. On the real filter this costs
+      // nothing measurable: the acceptance run has zero uncertain rows, so zero
+      // rows ever took the old early exit.
+      for (const w of (worlds || [])) {   // null == the bound was exceeded: nothing was enumerated
+        const a = FC.evaluate(blocksA, w, ctx);
+        const b = selfCompare ? a : FC.evaluate(blocksB, w, ctx);
 
-          if (!foundDecided) { repA = a; repB = b; }
+        assertPinned('mine', item, w, a);
+        assertPinned('theirs', item, w, b);
 
-          if (selfCompare && a.visibility === 'uncertain') {
-            // Only reachable here for a PATTERN item (non-pattern already
-            // threw above): a === b literally (the same evaluate() call was
-            // reused), so this world is PROVABLY no difference, however its
-            // own BaseType-vs-pattern ambiguity would eventually resolve --
-            // not a heuristic, just recognising a value equals itself. No
-            // forcing signal either way (mirrors the old, now-deleted
-            // 'agreeUnknown' bucket's effect, but reached ONLY via this
-            // provable identity, never via incidental byte-equality between
-            // two independently-computed, potentially-different filters --
-            // see the deleted rule's own failure mode, Bug 1).
-            continue;
-          }
+        noteVis('mine', a.visibility);
+        noteVis('theirs', b.visibility);
 
-          const wb = classifyWorld(a, b);
-          if (!foundDecided && wb !== 'uncertain') { repA = a; repB = b; foundDecided = true; }
+        if (!foundDecided) { repA = a; repB = b; }
 
-          if (wb === 'uncertain') { sawUncertain = true; break; }
-          if (DIFF_BUCKETS.has(wb)) diffTypesSeen.add(wb);
-          else if (wb === 'bothShowSame') sawShowSame = true;
-          else sawHide = true;   // bothHide
-
-          // Early exit: once forced to 'uncertain', no further world can
-          // rescue a single decided bucket.
-          if (diffTypesSeen.size > 1) { sawUncertain = true; break; }
-          if (diffTypesSeen.size === 1 && (sawShowSame || sawHide)) { sawUncertain = true; break; }
+        if (selfCompare && a.visibility === 'uncertain') {
+          // Only reachable for a PATTERN item, or one whose block the parser
+          // marked unevaluatable: a === b LITERALLY (the same evaluate() call
+          // was reused for both sides), so this world is PROVABLY no difference,
+          // however its own residual ambiguity would eventually resolve -- not a
+          // heuristic, just recognising that a value equals itself. It supplies
+          // no visibility evidence (noteVis already recorded that above), and no
+          // bucket evidence either.
+          continue;
         }
+
+        const wb = classifyWorld(a, b);
+        if (!foundDecided && wb !== 'uncertain') { repA = a; repB = b; foundDecided = true; }
+
+        if (wb === 'uncertain') sawUncertain = true;
+        else if (DIFF_BUCKETS.has(wb)) diffTypesSeen.add(wb);
+        else if (wb === 'bothShowSame') sawShowSame = true;
+        else sawHide = true;   // bothHide
       }
+
+      // Two different worlds putting the row in two different buckets means the
+      // BUCKET itself is not knowable -- and a difference bucket alongside ANY
+      // agreement bucket is exactly that.
+      if (diffTypesSeen.size > 1) sawUncertain = true;
+      if (diffTypesSeen.size >= 1 && (sawShowSame || sawHide)) sawUncertain = true;
+
+      const mineVisibility   = visDecided.mine   ? seenVis.mine   : null;
+      const theirsVisibility = visDecided.theirs ? seenVis.theirs : null;
+      const visibilityDecided = mineVisibility !== null && theirsVisibility !== null;
 
       let bucket;
       if (sawUncertain) bucket = 'uncertain';
       else if (diffTypesSeen.size === 1) bucket = [...diffTypesSeen][0];
-      else if (sawShowSame) bucket = 'bothShowSame';
-      else if (sawHide) bucket = 'bothHide';
-      // No world ever supplied show/hide evidence (every explored world was
-      // the self-compare pattern-ambiguity skip, or there were zero worlds --
-      // shouldn't happen, worldsFor always returns at least one). No
-      // evidence to prefer 'show'; default to the more conservative
-      // 'bothHide' rather than invent a 7th bucket.
-      else bucket = 'bothHide';
+      else if (visibilityDecided && (sawShowSame || sawHide)) {
+        bucket = mineVisibility === 'show' ? 'bothShowSame' : 'bothHide';
+      } else {
+        // The filters AGREE in every world -- that part is sound and is
+        // preserved (this is NOT a difference, and NOT `uncertain`) -- but they
+        // agree on an outcome that itself varies between worlds, so we cannot
+        // say WHAT they agree on. Calling this "both show it" (as the old
+        // fallthrough did, by preferring 'show', or by defaulting to 'bothHide'
+        // when no world supplied evidence at all) is a claim the tool cannot
+        // back up.
+        bucket = 'agreeVisibilityUnknown';
+      }
 
-      const row = { item, a: repA, b: repB, bucket, boundExceeded };
+      const row = { item, a: repA, b: repB, bucket,
+                    mineVisibility, theirsVisibility, visibilityDecided };
       buckets[bucket].push(row);
       return row;
     });
 
-    // Per-filter totals for the strictness view — derived from the DECIDED
-    // buckets only, never from a row's representative outcome: an
-    // 'uncertain' row contributes to neither side's "shown" total.
+    // Per-filter totals for the strictness view. A filter is credited with
+    // SHOWING an item only when its visibility is genuinely DECIDED -- the same
+    // answer in every enumerated world -- and that answer is 'show'. Deriving
+    // these from the agreement buckets instead (the old rule) counted every row
+    // where the two filters merely AGREED, including the 556 whose visibility is
+    // unknowable, and reported "Yours shows 944" when only 388 were decidably
+    // shown.
+    let mineShown = 0, theirsShown = 0, visibilityUnknowable = 0;
+    for (const r of rows) {
+      if (r.mineVisibility === 'show') mineShown++;
+      if (r.theirsVisibility === 'show') theirsShown++;
+      if (!r.visibilityDecided) visibilityUnknowable++;
+    }
     const totals = {
-      mineShown:   buckets.onlyMineShows.length + buckets.bothShowDiffer.length + buckets.bothShowSame.length,
-      theirsShown: buckets.onlyTheirsShows.length + buckets.bothShowDiffer.length + buckets.bothShowSame.length,
-      uncertain:   buckets.uncertain.length,
-      total:       rows.length,
+      mineShown, theirsShown, visibilityUnknowable,
+      uncertain: buckets.uncertain.length,
+      total:     rows.length,
     };
     return {
       rows, buckets, totals,

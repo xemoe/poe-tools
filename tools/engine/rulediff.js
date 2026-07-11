@@ -48,21 +48,36 @@ window.FC = window.FC || {};
   // -- inert today (no action in the real filter carries a non-null op), but
   // an inconsistency that could silently hide a future difference if an
   // action ever does.
+  //
+  // UNRECOGNIZED LINES ARE PART OF THE SIGNATURE (parser.js: body lines this
+  // engine cannot read, kept ON the block instead of dropped). Omitting them
+  // made this diff go SILENT on a real change: two filters differing ONLY in
+  // `HasImplicitMod >= 6` vs `>= 1` -- a keyword the parser does not know --
+  // reported zero changed rules, while the item-level comparison, whose blocks
+  // had had the line deleted out from under them, reported no difference either.
+  // Both channels silent on a real difference is the worst outcome this tool
+  // can produce. They are hashed by RAW TEXT (trimmed): we do not understand
+  // their structure, so we must not pretend to normalise it.
   const sig = b => JSON.stringify({
     kind: b.kind,
     enabled: b.enabled,
     style: b.tag ? b.tag.style : null,
     conditions: b.conditions.map(c => [c.keyword, c.op, c.values]),
     actions: b.actions.map(a => [a.keyword, a.op, a.values]),
+    unrecognized: (b.unrecognized || []).map(n => String(n.raw).trim()),
   });
 
   // Groups every $type->-tagged block by its "type|tier" key, preserving
   // encounter order, and keeping EVERY block that shares a key -- never just
   // the last one. A naive `Map.set(key, block)` (as in the brief's own
-  // illustrative stub) silently drops all-but-the-last block sharing a key;
-  // measured against the real filter (see tests.js's dedicated golden
-  // measurement), duplicate type|tier keys DO occur, so that shortcut would
-  // silently lose real rules from the diff.
+  // illustrative stub) silently drops all-but-the-last block sharing a key.
+  //
+  // MEASURED against the real filter (see tests.js's dedicated golden): all 511
+  // $type->-tagged blocks have DISTINCT type|tier keys today -- zero duplicates.
+  // The grouping is kept anyway, deliberately: nothing in the filter FORMAT
+  // guarantees uniqueness, it is a convention of one generator, and the failure
+  // mode if it ever breaks (silently losing real rules from the diff) is exactly
+  // the kind this tool exists to prevent. Defensive, not load-bearing.
   function groupByKey(blocks) {
     const groups = new Map();   // key -> Block[]
     for (const b of blocks) {

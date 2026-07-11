@@ -38,11 +38,35 @@ window.FC = window.FC || {};
   //     instead of being blanket-unknown.
   //   - BaseType against a pattern-item (isPattern: true) — genuinely
   //     undecidable in principle (a pattern is not a real, nameable base).
-  //   - BaseArmour, BaseEvasion, BaseEnergyShield — kept undecidable (no base
-  //     defence table exists), though they appear in zero enabled blocks in
-  //     the real filter today.
-  const UNDECIDABLE = new Set(['HasExplicitMod','BaseArmour','BaseEvasion','BaseEnergyShield']);
+  //
+  // AMENDED AGAIN (final review, this task): BaseArmour, BaseEvasion and
+  // BaseEnergyShield used to be here too, and that was a CRASH, not a
+  // conservatism: compare.js never enumerated them as world facts, so
+  // FC.evaluate returned 'uncertain' inside a world the comparator believes is
+  // fully pinned -> engineBugError -> the UI showed "Internal error" and NO
+  // RESULTS AT ALL. They are documented-valid PoE2 keywords (docs/filter-dsl.md)
+  // and appear 72x in the real filter's disabled blocks — one FilterBlade toggle
+  // away from being live. They are pinnable numeric item states exactly like
+  // Width/Height/DropLevel, so they are Context knobs now (defaults 0).
+  const UNDECIDABLE = new Set(['HasExplicitMod']);
   FC.UNDECIDABLE = UNDECIDABLE;
+
+  // The game's default font size when a block sets none. Used as the BASELINE in
+  // freshStyle() rather than `null`, so a block that never says `SetFontSize` and
+  // a block that says `SetFontSize 32` produce the SAME style object — they are
+  // the same item in game, and a style comparison must not fabricate a difference
+  // between them (it did: it produced a `bothShowDiffer` row whose "Differs in"
+  // cell was empty, because the UI already treated null and 32 as equal).
+  const DEFAULT_FONT_SIZE = 32;
+
+  // Colours are RGB-with-implicit-alpha OR RGBA — both forms are valid and MEAN
+  // THE SAME THING (docs/filter-dsl.md: "a missing 4th component is not a bug";
+  // the real filter carries 123 RGB-form colour lines against 505 RGBA ones).
+  // Canonicalising at parse-into-style time is what stops `SetTextColor 255 0 0`
+  // and `SetTextColor 255 0 0 255` from being reported as a style DIFFERENCE
+  // against another author's filter — a fabricated difference, at scale.
+  const normColor = (v) => [Number(v[0]), Number(v[1]), Number(v[2]),
+                            v[3] === undefined ? 255 : Number(v[3])];
 
   // Canonical key identifying "the same fact about the item" for a
   // HasExplicitMod condition instance — two occurrences of the identical
@@ -62,6 +86,8 @@ window.FC = window.FC || {};
     // Moved out of UNDECIDABLE, this task (design doc "5. Comparator", step 1):
     alwaysShow: false, unidentifiedItemTier: 0, gemLevel: 0, dropLevel: 0,
     width: 1, height: 1, isVaalUnique: false, hasVaalUniqueMod: false,
+    // Moved out of UNDECIDABLE, final review (see the UNDECIDABLE comment):
+    baseArmour: 0, baseEvasion: 0, baseEnergyShield: 0,
   };
 
   const cmp = (a, op, b) => {
@@ -122,12 +148,24 @@ window.FC = window.FC || {};
         if (matches === 0)            return false;  // none do
         return 'unknown';                            // genuinely ambiguous
       }
-      case 'Rarity':
-        // Always a bare space-separated set in NeverSink; support the operator form too.
-        return c.op && c.op !== '='
-          ? cmp(['Normal','Magic','Rare','Unique'].indexOf(ctx.rarity), c.op,
-                ['Normal','Magic','Rare','Unique'].indexOf(c.values[0]))
-          : c.values.includes(ctx.rarity);
+      case 'Rarity': {
+        // Always a bare space-separated set in NeverSink (117/117 lines); the
+        // operator form is supported too, but ONLY in the shape it actually has
+        // a meaning: one operator, one rarity value, both sides namable.
+        //
+        // Any other shape (an operator with SEVERAL values; an unknown rarity
+        // word) is an UNHANDLED SHAPE, and an unhandled shape must answer
+        // 'unknown'. It used to silently test values[0] and ignore the rest,
+        // returning a CONFIDENT FALSE for input this engine does not actually
+        // understand — the exact "confident wrong answer" this project rejects.
+        const ORDER = ['Normal','Magic','Rare','Unique'];
+        if (!c.op || c.op === '=') return c.values.includes(ctx.rarity);
+        if (c.op === '==') return c.values.includes(ctx.rarity);
+        if (c.values.length !== 1) return 'unknown';
+        const mine = ORDER.indexOf(ctx.rarity), theirs = ORDER.indexOf(c.values[0]);
+        if (mine === -1 || theirs === -1) return 'unknown';
+        return cmp(mine, c.op, theirs);
+      }
       case 'Corrupted':
         return boolMatch(ctx.corrupted, c);
       case 'TwiceCorrupted': {
@@ -151,6 +189,13 @@ window.FC = window.FC || {};
       case 'DropLevel':  return cmp(ctx.dropLevel, c.op, Number(c.values[0]));
       case 'Width':      return cmp(ctx.width,     c.op, Number(c.values[0]));
       case 'Height':     return cmp(ctx.height,    c.op, Number(c.values[0]));
+      // Moved out of UNDECIDABLE, final review: pinnable numeric item states,
+      // exactly like Width/Height/DropLevel above. Leaving them undecidable made
+      // FC.compare THROW (the comparator never enumerated them as world facts),
+      // which showed the user "Internal error" and no results at all.
+      case 'BaseArmour':       return cmp(ctx.baseArmour,       c.op, Number(c.values[0]));
+      case 'BaseEvasion':      return cmp(ctx.baseEvasion,      c.op, Number(c.values[0]));
+      case 'BaseEnergyShield': return cmp(ctx.baseEnergyShield, c.op, Number(c.values[0]));
       case 'AreaLevel':  return cmp(ctx.areaLevel, c.op, Number(c.values[0]));
       case 'ItemLevel':  return cmp(ctx.itemLevel, c.op, Number(c.values[0]));
       case 'Quality':    return cmp(ctx.quality,   c.op, Number(c.values[0]));
@@ -176,9 +221,11 @@ window.FC = window.FC || {};
       const v = a.values;
       switch (a.keyword) {
         case 'SetFontSize':        style.fontSize   = Number(v[0]); break;
-        case 'SetTextColor':       style.textColor  = v.map(Number); break;
-        case 'SetBorderColor':     style.borderColor= v.map(Number); break;
-        case 'SetBackgroundColor': style.bgColor    = v.map(Number); break;
+        // Canonical RGBA (see normColor): the RGB and RGBA forms are the same
+        // colour in game and must never compare as a difference.
+        case 'SetTextColor':       style.textColor  = normColor(v); break;
+        case 'SetBorderColor':     style.borderColor= normColor(v); break;
+        case 'SetBackgroundColor': style.bgColor    = normColor(v); break;
         case 'MinimapIcon':        style.minimapIcon= { size: Number(v[0]), color: v[1], shape: v[2] }; break;
         case 'PlayEffect':         style.beam       = { color: v[0], temp: v[1] === 'Temp' }; break;
         case 'CustomAlertSound':
@@ -188,12 +235,17 @@ window.FC = window.FC || {};
         case 'PlayAlertSoundPositional':
                                    style.builtinSound = { id: v[0], volume: Number(v[1]) }; break;
         case 'DisableDropSound':   style.disableDropSound = true; break;
+        // EnableDropSound was parsed but had NO case here, so it could never
+        // clear a DisableDropSound set by an earlier Continue block in the
+        // chain -- the engine reported a silenced drop sound for an item whose
+        // filter had explicitly re-enabled it.
+        case 'EnableDropSound':    style.disableDropSound = false; break;
       }
     }
   }
 
   function freshStyle() {
-    return { textColor: null, borderColor: null, bgColor: null, fontSize: null,
+    return { textColor: null, borderColor: null, bgColor: null, fontSize: DEFAULT_FONT_SIZE,
              minimapIcon: null, beam: null, sound: null, builtinSound: null,
              disableDropSound: false };
   }
@@ -293,6 +345,23 @@ window.FC = window.FC || {};
         if (r === false) { matched = false; break; }
         if (r === 'unknown') { hasUnknown = true; unknowns.push(c); }
       }
+      // UNEVALUATABLE BLOCK (parser.js: a body line this engine does not
+      // understand). It can NEITHER be confidently matched (the unknown line may
+      // be a condition that rules the item out) NOR confidently skipped (it may
+      // be satisfied) -> it is an UNKNOWN branch point, both worlds explored,
+      // exactly like an undecidable condition. It is emphatically NOT an
+      // unconditional match: dropping the line and firing the block anyway is
+      // how a `Show` with a condition we cannot read became a `Show` for
+      // everything.
+      //
+      // A definitely-FALSE sibling condition still rules the whole block out
+      // (`matched === false` short-circuits above): a block matches iff ALL its
+      // conditions do, so an extra unreadable condition can only ever make it
+      // LESS likely to match, never more.
+      if (matched && b.unevaluatable) {
+        hasUnknown = true;
+        for (const n of b.unrecognized) unknowns.push(n);
+      }
       const hasContinue = b.actions.some(a => a.keyword === 'Continue');
       const res = { enabled: true, matched, hasUnknown, unknowns, hasContinue };
       classifyCache[i] = res;
@@ -373,13 +442,14 @@ window.FC = window.FC || {};
     return {
       visibility, style, decidedBy, accumulated,
       uncertainBecause: visibility === 'uncertain' ? uncertainConds : [],
-      // Kept only for compatibility with earlier callers/tests that check
-      // this field -- there is no search left to truncate, so it is always
-      // false. (Per this task's instruction: "if you keep a flag for
-      // compatibility, it must always be false.") FC.BRANCH_CAP is gone
-      // entirely -- there is no cap constant to expose any more.
-      branchCapHit: false,
       styleUncertain,
+      // EVERY ambiguous condition the canonical style walk stepped over, whether
+      // or not the visibility itself ended up uncertain -- i.e. the REASONS
+      // `styleUncertain` is set. compare.js needs them to tell honest, surfaced
+      // uncertainty (an `unevaluatable` block: a line we told the user we could
+      // not read) apart from a genuine hole in its own world enumeration (which
+      // must be reported loudly, not papered over).
+      styleUncertainBecause: uncertainConds,
     };
   };
 })(window.FC);
