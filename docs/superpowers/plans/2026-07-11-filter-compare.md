@@ -39,7 +39,9 @@ Block     { kind:'Show'|'Hide', enabled:boolean, tag:{type,tier,style}|null,
             conditions:Condition[], actions:Action[], line:number, raw:string }
 Condition { keyword:string, op:string|null, values:string[], line:number, raw:string }
 Action    { keyword:string, args:string[], line:number, raw:string }
-Item      { name:string, class:string|null, isPattern:boolean }
+Item      { name:string, classCandidates:string[]|null, isPattern:boolean }
+          // classCandidates = the SMALLEST Class set among blocks naming this item exactly.
+          // null = no block gives any class info. NOT a single resolved class — see below.
 Context   { areaLevel, itemLevel, rarity, quality, sockets, stackSize, corrupted }
 Style     { textColor, borderColor, bgColor, fontSize, minimapIcon, beam,
             sound, builtinSound, disableDropSound }
@@ -574,10 +576,18 @@ window.FC = window.FC || {};
           : c.values.some(v => item.name.includes(v)); // SUBSTRING — raw, uncorrected
       }
       case 'Class': {
-        if (!item.class) return 'unknown';           // never assume
-        return c.op === '=='
-          ? c.values.includes(item.class)
-          : c.values.some(v => item.class.includes(v));
+        // Tri-state over the candidate SET. Never collapse to one assumed class.
+        // Divine Orb's candidates are {Incubators, Stackable Currency}; the currency block's
+        // Class == "Incubators" "Stackable Currency" accepts both -> decides true, no guess.
+        const cands = item.classCandidates;
+        if (!cands || cands.length === 0) return 'unknown';   // no info at all
+        const hit = cand => c.op === '=='
+          ? c.values.includes(cand)                  // exact
+          : c.values.some(v => cand.includes(v));    // substring, raw
+        const matches = cands.filter(hit).length;
+        if (matches === cands.length) return true;   // every candidate satisfies it
+        if (matches === 0)            return false;  // none do
+        return 'unknown';                            // genuinely ambiguous
       }
       case 'Rarity':
         // Always a bare space-separated set in NeverSink; support the operator form too.

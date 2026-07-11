@@ -62,9 +62,31 @@ Scan the `BaseType` / `Class` conditions of **both** filters:
 
 **Patterns that expand to nothing become pattern-items.** If no filter ever names a matching base exactly, the pattern still enters the item set as a synthetic item displayed as e.g. `Liquid …` (pattern). Without this, any item family that both filters only ever reference by substring would silently disappear from the comparison — the tool would omit real differences and look clean. A pattern-item matches a `BaseType` condition iff the condition's substring relation holds against the pattern; where that is undecidable it evaluates to `unknown` and the item lands in the `uncertain` bucket.
 
-**Class resolution.** Evaluating `Class ==` requires knowing an item's class, but many blocks give a `BaseType` with no `Class`. Build a **cross-filter class map** from every block in *both* files that pins an exact `BaseType` alongside a `Class`. Items whose class cannot be resolved from that map make `Class` conditions evaluate to `unknown` → `uncertain`, rather than being assumed to match or not match.
+**Class resolution — candidate sets, not a single class.**
 
-This is a load-bearing accuracy risk: if the class map resolves poorly, the `uncertain` bucket swells and the tool loses its value. **The item-set stage must therefore report its own coverage** — how many derived items got a resolved class, and how many patterns expanded to zero. If coverage is bad, that is a visible number, not a silent degradation.
+Evaluating a `Class` condition requires knowing an item's class, but most blocks name a `BaseType` alongside a *set* of classes, not one. NeverSink's currency rules, for instance, pin `Class == "Incubators" "Stackable Currency"` across every currency tier.
+
+Resolving only when a block names exactly one class was measured on the real filter and **fails badly: 269 of 1170 items (23%) resolve, and `Divine Orb`, `Chaos Orb`, `Exalted Orb` and `Mirror of Kalandra` all come back unresolved** — so the tool's headline question ("what currency do they show that I hide?") would answer `uncertain` for the most important items in the game.
+
+Cross-block **intersection** was measured too, and is worse (264 resolved, zero new). It is also unsound in principle: a block's `BaseType` list may name items whose class is *not* in that block's `Class` list — the block simply does not fire for them. Co-occurrence is a weak signal, not a constraint.
+
+The resolution is to stop resolving one true class and keep the ambiguity explicitly:
+
+- Each item carries `classCandidates: string[] | null` — the class set of the **most specific** (smallest) `Class` set among the blocks that name it exactly. `null` means no block gives any class information.
+- This strictly generalises the single-value rule (a size-1 set is just the specific case) and keeps its accuracy: `Emerald` still resolves to `Jewels` from its dedicated block rather than being polluted by a 10-class catch-all list that happens to also name it.
+- A `Class` condition is then evaluated against the candidate set, tri-state:
+
+| Relation | Result |
+|---|---|
+| every candidate satisfies the condition | `true` |
+| no candidate satisfies it | `false` |
+| some do, some don't | `unknown` |
+
+`Divine Orb`'s candidates are `{Incubators, Stackable Currency}`; the currency block's `Class == "Incubators" "Stackable Currency"` accepts **both**, so it decides `true` — no uncertainty, and no guess about which of the two it actually is. A `Class == "Rings"` check has no overlap, so it decides `false`. Only genuine partial overlap yields `unknown`.
+
+This never asserts a class the filters do not support. It merely stops discarding what they do.
+
+**Coverage is still reported and still load-bearing:** how many items got a single candidate, how many got a multi-candidate set, how many got none, and how many patterns expanded to zero. If resolution degrades, it degrades visibly.
 
 **Known limit:** a rule scoped only by class (e.g. all Body Armours) yields a class-level result, not per-item results. Accepted — it needs no external item database, works offline, and cannot go stale on a patch.
 
