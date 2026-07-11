@@ -25,16 +25,35 @@ window.FC = window.FC || {};
   const keyOf = b => `${b.tag.type}|${b.tag.tier}`;
   const countTypeTagged = bs => bs.filter(hasTypeTag).length;
 
-  // The comparison signature: same tag, different kind/enabled/conditions/
-  // actions => CHANGED. `enabled` is included ON PURPOSE (see module comment)
-  // -- this is what makes a strictness-only difference (block disabled in one
-  // filter, enabled in the other) show up as a real, reported change instead
-  // of being silently treated as "the same rule".
+  // The comparison signature: same tag, different kind/enabled/style/
+  // conditions/actions => CHANGED. `enabled` is included ON PURPOSE (see
+  // module comment) -- this is what makes a strictness-only difference
+  // (block disabled in one filter, enabled in the other) show up as a real,
+  // reported change instead of being silently treated as "the same rule".
+  //
+  // `style` (the `!stylename` token parser.js's parseTag captures onto
+  // `b.tag.style`) is ALSO included ON PURPOSE, for the same reason as
+  // `enabled`: FilterBlade uses `!style` to mark which visual-style bucket a
+  // rule belongs to (this is part of the tag's own identity, alongside
+  // $type->/$tier->, per docs/filter-dsl.md's block anatomy) -- a style
+  // relabel with every condition/action byte-identical is still a real,
+  // user-visible difference between two filter revisions (verified against
+  // the real filter, L127: `!gold_pilehuge` -> `!gold_pilesmall` with nothing
+  // else touched). Guarded with `b.tag &&` even though every call site here
+  // only ever passes a $type->-tagged block (hasTypeTag already filtered
+  // groupByKey's input) -- defensive, not required by any known real path.
+  //
+  // Condition and action tuples are kept SYMMETRIC on purpose: both capture
+  // [keyword, op, values]. Actions used to omit `op` ([keyword, values] only)
+  // -- inert today (no action in the real filter carries a non-null op), but
+  // an inconsistency that could silently hide a future difference if an
+  // action ever does.
   const sig = b => JSON.stringify({
     kind: b.kind,
     enabled: b.enabled,
+    style: b.tag ? b.tag.style : null,
     conditions: b.conditions.map(c => [c.keyword, c.op, c.values]),
-    actions: b.actions.map(a => [a.keyword, a.values]),
+    actions: b.actions.map(a => [a.keyword, a.op, a.values]),
   });
 
   // Groups every $type->-tagged block by its "type|tier" key, preserving

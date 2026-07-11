@@ -1432,6 +1432,50 @@ FC.test('a block tagged with $tier-> but no $type-> does not count as $type->-ta
   FC.assertEq(d.available, false, 'A has no genuine $type-> tag, so this must be unavailable');
 });
 
+// --- Regression for the "sig() ignores tag.style" defect (found by review) ---
+//
+// Two blocks sharing a $type->/$tier-> key, identical kind/enabled/
+// conditions/actions, differing ONLY in the `!stylename` token, used to hash
+// to the SAME signature (sig() only looked at { kind, enabled, conditions,
+// actions } -- never at b.tag.style) and so came back as a totally silent
+// diff: added:0, removed:0, changed:0. FilterBlade uses `!style` to mark
+// which visual-style bucket a rule belongs to (docs/filter-dsl.md's block
+// anatomy lists it alongside $type->/$tier-> as part of the tag), so a style
+// relabel is a real, user-visible difference this tool's whole promise
+// depends on catching. Proven against the real filter in the dedicated
+// golden test below (L127); this unit test pins the same shape synthetically.
+FC.test('two blocks identical except for the !style token => changed (the sig() defect this task fixes)', () => {
+  const A = FC.parseFilter('Show # $type->gold $tier->stack3 !gold_pilehuge\n\tBaseType == "Gold"\n').blocks;
+  const B = FC.parseFilter('Show # $type->gold $tier->stack3 !gold_pilesmall\n\tBaseType == "Gold"\n').blocks;
+  const d = FC.ruleDiff(A, B);
+  FC.assertEq(d.available, true, 'available');
+  FC.assertEq(d.added.length, 0, 'nothing added -- same key on both sides');
+  FC.assertEq(d.removed.length, 0, 'nothing removed -- same key on both sides');
+  FC.assertEq(d.changed.map(c => c.key), ['gold|stack3'], 'exactly one changed entry, keyed by the shared tag');
+  FC.assertEq(d.changed[0].mine.tag.style, 'gold_pilehuge', 'mine keeps its own style');
+  FC.assertEq(d.changed[0].theirs.tag.style, 'gold_pilesmall', 'theirs carries the relabeled style -- this alone must trigger CHANGED');
+});
+
+// --- Regression for the "action tuples omit op" inconsistency (Minor, same
+// review) --- Condition tuples in sig() have always captured
+// [keyword, op, values]; action tuples captured only [keyword, values],
+// silently dropping op. No action in the real filter currently carries a
+// non-null op (this is a synthetic case, since the real filter can't exercise
+// it), but the asymmetry could silently hide a future difference. Pinned
+// directly against sig()'s inputs via ruleDiff, using a hand-built action
+// node with a non-null op (parseBody never produces one for the real
+// ACTIONS keyword set today, hence 'synthetic').
+FC.test("two blocks identical except an action's op => changed (synthetic; no real action has a non-null op today)", () => {
+  const A = FC.parseFilter('Show # $type->x $tier->y\n\tSetFontSize 40\n').blocks;
+  const B = FC.parseFilter('Show # $type->x $tier->y\n\tSetFontSize 40\n').blocks;
+  B[0].actions[0].op = '=='; // synthetic: parseBody never assigns actions a non-null op today
+  const d = FC.ruleDiff(A, B);
+  FC.assertEq(d.available, true, 'available');
+  FC.assertEq(d.added.length, 0, 'nothing added -- same key on both sides');
+  FC.assertEq(d.removed.length, 0, 'nothing removed -- same key on both sides');
+  FC.assertEq(d.changed.map(c => c.key), ['x|y'], 'exactly one changed entry -- the action-op asymmetry now decides CHANGED');
+});
+
 // GOLDEN — ACCEPTANCE TEST. The real filter diffed against itself must report
 // zero differences of any kind: if a filter differs from itself, the
 // signature function is non-deterministic (order-dependent JSON.stringify of
@@ -1442,6 +1486,43 @@ FC.golden('ACCEPTANCE: the real filter diffed against itself reports zero rule d
   const d = FC.ruleDiff(blocks, blocks);
   FC.assertEq(d.available, true, 'available');
   FC.assertEq([d.added.length, d.removed.length, d.changed.length], [0, 0, 0], 'identical, no differences');
+});
+
+// GOLDEN -- THE WHOLE POINT of this task's fix (defect found by review).
+// Relabels ONLY the `!style` token on the real filter's L127
+// (`!gold_pilehuge` -> `!gold_pilesmall`) -- $type->, $tier->, `enabled`, and
+// every condition/action byte are left untouched. Before this task's sig()
+// fix, FC.ruleDiff reported added:0, removed:0, changed:0 for this exact
+// edit: total silence, because sig() hashed only { kind, enabled, conditions,
+// actions } and never looked at b.tag.style. FilterBlade uses `!style` to
+// mark which visual-style bucket a rule belongs to (docs/filter-dsl.md's
+// block anatomy), so this IS a real, user-visible difference -- a rule-diff
+// tool whose entire promise is "no differences reported means the rules
+// really are identical" must not be blind to it. Never writes to
+// 0.5/POE2_0_0_5.filter -- the edit happens entirely on an in-memory copy of
+// the text (confirmed by `git diff --stat -- 0.5/POE2_0_0_5.filter` staying
+// empty throughout, same discipline as the sibling golden test below).
+FC.golden('THE WHOLE POINT: relabeling ONLY the real !gold_pilehuge style token (L127) to !gold_pilesmall is reported as exactly one changed entry, key gold|stack3 -- was zero before this fix', (text) => {
+  const lines = text.split(/\r?\n/);
+  FC.assertEq(lines[126], 'Show # %D7 $type->gold $tier->stack3 !gold_pilehuge',
+    'L127 is the exact line this test targets -- fail loudly if the real filter has moved on, never guess at a different line');
+
+  const modifiedLines = lines.slice();
+  modifiedLines[126] = modifiedLines[126].replace('!gold_pilehuge', '!gold_pilesmall');
+  const modifiedText = modifiedLines.join('\r\n');
+  FC.assertTrue(modifiedText !== text, 'the in-memory edit must actually have changed something');
+
+  const { blocks: origBlocks } = FC.parseFilter(text);
+  const { blocks: modBlocks } = FC.parseFilter(modifiedText);
+  const d = FC.ruleDiff(origBlocks, modBlocks);
+
+  FC.assertEq(d.available, true, 'available');
+  FC.assertEq(d.added.length, 0, 'nothing added -- the tag key still exists on both sides');
+  FC.assertEq(d.removed.length, 0, 'nothing removed -- same reason');
+  FC.assertEq(d.changed.length, 1, 'exactly one changed entry -- this was zero before the sig() fix; that silence was the defect');
+  FC.assertEq(d.changed[0].key, 'gold|stack3', 'keyed by the exact block whose style we relabeled');
+  FC.assertEq(d.changed[0].mine.tag.style, 'gold_pilehuge', 'mine (the real, unmodified filter) keeps the original style');
+  FC.assertEq(d.changed[0].theirs.tag.style, 'gold_pilesmall', 'theirs (the in-memory copy) carries the relabeled style -- this alone must trigger CHANGED');
 });
 
 // GOLDEN. Disables exactly ONE real block in an in-memory copy of the text
