@@ -437,10 +437,65 @@ FC.test('unresolved class makes a Class condition uncertain', () => {
   FC.assertEq(o.visibility, 'uncertain', 'unknown class must not be assumed');
 });
 
-FC.test('a pattern item makes a BaseType condition uncertain, never a guessed substring result', () => {
-  const { blocks } = FC.parseFilter('Show\n\tBaseType "Omen "\n');
-  const o = FC.evaluate(blocks, { name: 'Omen ', classCandidates: null, isPattern: true }, EVAL_CTX);
-  FC.assertEq(o.visibility, 'uncertain', 'pattern-vs-pattern is undecidable, not assumed true or false');
+// AMENDED (this task). This test used to assert `uncertain` for ALL THREE of
+// the cases below, because BaseType-vs-pattern-item was a BLANKET 'unknown'.
+// That was too pessimistic in two of them, and the pessimism was not free: it
+// is what made the real filter's 6 pattern-items permanently `uncertain` even
+// against a byte-identical copy of themselves.
+//
+// A pattern-item stands for SOME concrete name N containing the pattern string
+// P. Two of the three answers are PROVABLE from that premise alone -- these are
+// proofs, not guesses, and the "never guess" rule was never a licence to refuse
+// to reason:
+//   - bare `BaseType "Omen "` vs pattern "Omen ": "Omen " ⊆ P ⊆ N  -> PROVEN true.
+//   - `BaseType == "Chaos Orb"` vs pattern "Omen ": N contains "Omen ", and
+//     "Chaos Orb" does not, so N !== "Chaos Orb" -> PROVEN false.
+//   - bare `BaseType "Sceptre"` vs pattern "Omen ": N might be "Omen Sceptre",
+//     or might be "Omen of Chance". GENUINELY UNDECIDABLE -> 'unknown', and
+//     FC.evaluate (called on its own, with no world facts pinned) still says so.
+FC.test('a pattern item PROVES the BaseType conditions it can, and stays honestly uncertain on the one it cannot', () => {
+  const pattern = { name: 'Omen ', classCandidates: null, isPattern: true };
+
+  const provenTrue = FC.parseFilter('Show\n\tBaseType "Omen "\nHide\n').blocks;
+  FC.assertEq(FC.evaluate(provenTrue, pattern, EVAL_CTX).visibility, 'show',
+    'every item the "Omen " pattern stands for contains "Omen " -- decided by proof, not assumed');
+
+  const provenFalse = FC.parseFilter('Show\n\tBaseType == "Chaos Orb"\nHide\n').blocks;
+  FC.assertEq(FC.evaluate(provenFalse, pattern, EVAL_CTX).visibility, 'hide',
+    'an item whose name contains "Omen " is not the item named exactly "Chaos Orb" -- decided by proof');
+
+  const undecidable = FC.parseFilter('Show\n\tBaseType "Sceptre"\nHide\n').blocks;
+  const o = FC.evaluate(undecidable, pattern, EVAL_CTX);
+  FC.assertEq(o.visibility, 'uncertain',
+    '"Omen Sceptre" and "Omen of Chance" both fit the pattern and disagree -- never guessed either way');
+  FC.assertEq(o.uncertainBecause[0].keyword, 'BaseType', 'and the reason is recorded');
+});
+
+// The undecidable case above is a FACT ABOUT THE ITEM (does its real, unseen
+// name contain "Sceptre"?), identical for both filters -- so it is pinnable,
+// exactly like HasExplicitMod, and pinning it must fully decide the filter.
+// This is the mechanism FC.compare's world enumeration depends on.
+FC.test('a pattern item with its BaseType facts PINNED is fully decided -- the shared-world mechanism', () => {
+  const { blocks } = FC.parseFilter('Show\n\tBaseType "Sceptre"\nHide\n');
+  const cond = blocks[0].conditions[0];
+  const key = FC.baseTypeKey(cond);
+  const base = { name: 'Omen ', classCandidates: null, isPattern: true };
+
+  const yes = FC.evaluate(blocks, { ...base, baseTypeFacts: { [key]: true } }, EVAL_CTX);
+  const no  = FC.evaluate(blocks, { ...base, baseTypeFacts: { [key]: false } }, EVAL_CTX);
+  FC.assertEq(yes.visibility, 'show', 'in the world where the real name DOES contain "Sceptre", the Show block fires');
+  FC.assertEq(no.visibility, 'hide', 'in the world where it does not, it falls through to the catch-all Hide');
+  FC.assertTrue(!yes.styleUncertain && !no.styleUncertain, 'and neither world leaves the STYLE unpinned either');
+});
+
+// The exact/substring shapes ask DIFFERENT questions about the item and must
+// never collapse into one shared fact -- pinning `BaseType == "Medium"` must
+// not silently answer `BaseType "Medium"` as well.
+FC.test('the exact and substring shapes of the same BaseType value are two DIFFERENT facts', () => {
+  const exact = FC.parseFilter('Show\n\tBaseType == "Medium"\n').blocks[0].conditions[0];
+  const bare  = FC.parseFilter('Show\n\tBaseType "Medium"\n').blocks[0].conditions[0];
+  FC.assertTrue(FC.baseTypeKey(exact) !== FC.baseTypeKey(bare),
+    'the op is part of the fact key -- `BaseType == "Medium"` and `BaseType "Medium"` are not the same question');
 });
 
 FC.test('the Class tri-state over a candidate set: full overlap decides true (Divine Orb shape)', () => {
@@ -1152,56 +1207,180 @@ FC.test('a resolved classCandidates item (Divine-Orb shape) compares in a single
   FC.assertEq(r.rows[0].bucket, 'onlyMineShows', 'A shows it (every candidate satisfies the Class check), B hides it');
 });
 
-// GOLDEN — THE ACCEPTANCE TEST. This is the most important test in the
-// project: compare the REAL filter against ITSELF. Every difference bucket
-// MUST be empty and `uncertain` MUST be zero. If it is not, the comparator
-// model is broken, full stop.
+// --- PATTERN-ITEM BaseType AS A SHARED WORLD FACT (this task) ---
 //
-// RE-GROUNDED (this task, design doc "5. Comparator", steps 2-3): the OLD
-// mechanism this comment used to describe -- treating two BYTE-IDENTICAL
-// 'uncertain' outcome objects as proof of agreement -- has been DELETED. It
-// was itself unsound (Bug 1, proven: two totally-opposite mirror-image
-// filters can independently land on identical-SHAPED 'uncertain' outcomes for
-// unrelated reasons and be mistaken for agreement -- see the regression test
-// below). The mechanism that now makes this test pass is the UNIFIED FIX:
-// every unknown (class, HasExplicitMod) is pushed into the shared per-item
-// WORLD and pinned there, so FC.evaluate is called only with worlds that are
-// fully decided for a non-pattern item (enforced: FC.compare THROWS if this
-// is ever violated -- see `engineBugError` in compare.js -- so this test
-// passing at all is itself live proof that zero worlds returned 'uncertain'
-// for a non-pattern item across the entire real 1170-item pool). The only
-// items where a world CAN still be 'uncertain' are the 6 real pattern-items
-// (BaseType-vs-pattern is genuinely undecidable in principle); for those,
-// comparing the filter to itself is handled by a provable identity (a===b,
-// literally the same evaluate() call reused for both sides when
-// `blocksA === blocksB`), not a heuristic about incidental byte-equality.
-FC.golden('ACCEPTANCE TEST: comparing the real filter against itself yields zero differences and zero uncertainty', (text) => {
-  const { blocks } = FC.parseFilter(text);
-  const { items } = FC.deriveItemSet([blocks, blocks]);
+// The modelling gap, in miniature. `BaseType "Sceptre"` asked of the pattern-item
+// "Omen " is genuinely undecidable IN ISOLATION ("Omen Sceptre" fits the pattern;
+// so does "Omen of Chance"). But it is a fact about the ITEM -- the SAME fact for
+// both filters -- so two IDENTICAL filters must still prove they agree: in the
+// world where the real name contains "Sceptre" both show it, in the world where
+// it does not both hide it. Agreement in every world. Decided.
+//
+// Left as an intra-filter unknown (the pre-this-task model), each side
+// independently returned 'uncertain' and the row was `uncertain` -- which is how
+// the real filter's 6 pattern-items became a permanent noise floor under every
+// comparison, and why the headline acceptance test had to dodge the whole
+// comparison via the `blocksA === blocksB` reference shortcut to look green.
+FC.test('THE FIX, in miniature: a pattern-item with an undecidable BaseType, in two IDENTICAL filters -> agreement, never uncertain', () => {
+  const text = 'Show\n\tBaseType "Sceptre"\nHide\n\tBaseType "Omen "\n';
+  const A = FC.parseFilter(text).blocks;
+  const B = FC.parseFilter(text).blocks;   // separate parse -- NOT the same array reference
+  FC.assertTrue(A !== B, 'two separate parses, so the shortcut cannot answer this');
+  const item = { name: 'Omen ', classCandidates: null, isPattern: true };
+  const r = FC.compare(A, B, [item], EVAL_CTX);
+  FC.assertEq(r.buckets.uncertain.length, 0, 'identical filters agree in every world -- this was `uncertain` before the fix');
+  FC.assertEq(r.rows[0].bucket, 'agreeVisibilityUnknown',
+    'no difference -- but WHICH way it goes depends on the item\'s real name, so the visibility itself stays honestly unknowable');
+  FC.assertEq(r.rows[0].visibilityDecided, false, 'and the tool says so plainly rather than picking one');
+});
+
+// THE HONESTY SIDE OF THE SAME MECHANISM -- it must not have bought agreement by
+// becoming credulous. Mirror-image filters that differ EXACTLY on the undecidable
+// pattern fact: in the "name contains Sceptre" world A shows and B hides; in the
+// other world A hides and B shows. The worlds disagree about WHICH KIND of
+// difference exists, so the honest answer is `uncertain` -- and it must NEVER be
+// an agreement bucket.
+FC.test('and it stays honest: mirror-image filters differing behind the SAME pattern fact -> uncertain, never a false agreement', () => {
+  const A = FC.parseFilter('Show\n\tBaseType "Sceptre"\nHide\n').blocks;
+  const B = FC.parseFilter('Hide\n\tBaseType "Sceptre"\nShow\n').blocks;
+  const item = { name: 'Omen ', classCandidates: null, isPattern: true };
+  const r = FC.compare(A, B, [item], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'uncertain', 'the two worlds disagree about the KIND of difference -- honestly uncertain');
+  FC.assertTrue(r.buckets.bothShowSame.length === 0 && r.buckets.bothHide.length === 0 && r.buckets.agreeVisibilityUnknown.length === 0,
+    'two total opposites must never land in ANY agreement bucket');
+});
+
+// THE ENUMERATION BOUND MUST FAIL LOUD, NOT SILENTLY (design doc "5. Comparator",
+// step 3: "if an item exceeds the bound, report it uncertain and SAY SO -- never
+// silently sample"). This pins the honest behaviour AND a latent 32-bit trap
+// found while adding the BaseType dimension:
+//
+//   `1 << n` is a 32-BIT SIGNED shift. At n = 32 JavaScript wraps the shift count
+//   modulo 32, so `1 << 32` is 1 -- not 4294967296. A filter with 32 distinct
+//   reachable facts would therefore have computed `combos = 1`, sailed under the
+//   WORLD_BOUND check, and "compared" the item in ONE ARBITRARY WORLD (every fact
+//   false) -- then reported the result as DECIDED. At n = 31 the shift goes
+//   NEGATIVE, the mask loop runs zero times, and the item is compared in NO world
+//   at all yet still lands in an agreement bucket. Both are fabricated answers,
+//   which is the one thing this tool must never produce. `MAX_FACT_BITS` refuses
+//   long before either.
+FC.test('an item exceeding the enumeration bound is reported UNCERTAIN and flagged -- never sampled, never silently un-enumerated', () => {
+  // 32 distinct HasExplicitMod facts, all reachable for item X -- the exact count
+  // at which `1 << n` wraps to 1.
+  let text = '';
+  for (let i = 0; i < 32; i++) text += 'Show\n\tBaseType == "X"\n\tHasExplicitMod >=1 "mod' + i + '"\n';
+  text += 'Hide\n';
+  const A = FC.parseFilter(text).blocks;
+  const B = FC.parseFilter(text).blocks;
+  const r = FC.compare(A, B, [{ name: 'X', classCandidates: null, isPattern: false }], EVAL_CTX);
+
+  FC.assertEq(r.boundExceededItems, 1, 'the tool SAYS SO -- the item is counted as having exceeded the bound (surfaced in the UI diagnostics line)');
+  FC.assertEq(r.rows[0].bucket, 'uncertain',
+    'and it is reported UNCERTAIN. Not "no difference" -- which is what the 1<<32 wrap would have fabricated, from a single arbitrary sampled world');
+  FC.assertEq(r.buckets.agreeVisibilityUnknown.length, 0, 'specifically NOT quietly filed as agreement');
+  FC.assertEq(r.rows[0].visibilityDecided, false, 'and no visibility is claimed for it either');
+});
+
+// And a real difference on a pattern-item, true in EVERY world, is still DETECTED
+// outright -- the new dimension must not swallow differences either.
+FC.test('a pattern-item difference that holds in every world is DETECTED, not blurred into uncertain', () => {
+  const A = FC.parseFilter('Show\n\tBaseType "Omen "\n').blocks;   // PROVEN to match the pattern
+  const B = FC.parseFilter('Hide\n\tBaseType "Omen "\n').blocks;
+  const item = { name: 'Omen ', classCandidates: null, isPattern: true };
+  const r = FC.compare(A, B, [item], EVAL_CTX);
+  FC.assertEq(r.rows[0].bucket, 'onlyMineShows', 'A shows every item the pattern stands for, B hides it -- a decided difference in every world');
+});
+
+// GOLDEN — THE ACCEPTANCE TEST. The most important test in the project:
+// compare the REAL filter against ITSELF. Every difference bucket MUST be empty
+// and `uncertain` MUST be zero. If it is not, the comparator model is broken,
+// full stop.
+//
+// IT MUST COMPARE TWO SEPARATE PARSES (this task). It used to pass the SAME
+// `blocks` ARRAY to both sides -- and FC.compare had a `blocksA === blocksB`
+// shortcut, so THE TEST NEVER EXERCISED THE COMPARISON LOGIC AT ALL. It took a
+// reference-identity fast path that no real user can ever take: a user drops two
+// FILES, which are always two separate parses, even when the bytes are identical.
+// The test would have passed with the comparator completely broken for distinct
+// inputs -- and it was concealing exactly that: fed two separate parses of the
+// SAME BYTES, the old engine reported 6 `uncertain` rows (the pattern-items).
+// The test that is supposed to prove the model is sound proved nothing about the
+// path real users take.
+//
+// So: `parseA` and `parseA2` below are two independent parses of the same text.
+// `FC.assertTrue(parseA !== parseA2)` is the guard that this can never silently
+// regress into the vacuous form again.
+//
+// The mechanism that makes it pass is the UNIFIED FIX, now complete: EVERY
+// unknown -- class, HasExplicitMod, AND a pattern-item's BaseType matching --
+// is a fact about the ITEM, so it is pushed into the shared per-item WORLD and
+// pinned there. FC.evaluate is therefore only ever called with worlds that are
+// FULLY DECIDED, for EVERY item including pattern-items (enforced: FC.compare
+// THROWS -- see `engineBugError` in compare.js -- so this test passing at all is
+// live proof that zero worlds returned 'uncertain' across the entire real
+// 1170-item pool). Two identical filters then decide by construction: they agree
+// in every world, because they ARE the same function of the world.
+FC.golden('ACCEPTANCE TEST: the real filter vs a SEPARATE PARSE of itself yields zero differences and zero uncertainty', (text) => {
+  const parseA  = FC.parseFilter(text).blocks;   // parse #1
+  const parseA2 = FC.parseFilter(text).blocks;   // parse #2 -- same bytes, DIFFERENT objects
+  FC.assertTrue(parseA !== parseA2,
+    'THE POINT OF THIS TEST: two SEPARATE parses, never the same array reference -- otherwise the ' +
+    'blocksA === blocksB shortcut answers it and the comparison logic is never exercised at all');
+
+  const { items } = FC.deriveItemSet([parseA, parseA2]);
   FC.assertEq(items.length, 1170, 'derived item count unchanged');
+  FC.assertEq(items.filter(i => i.isPattern).length, 6, 'including the 6 pattern-items that used to be the noise floor');
 
   const t0 = Date.now();
-  // NOTE: FC.compare throws immediately if any world leaves a non-pattern
-  // item 'uncertain' (see compare.js's `engineBugError`) -- so simply
-  // reaching the assertions below without an exception IS the confirmation
-  // that zero worlds produced an 'uncertain' FC.evaluate() result for any of
-  // the 1170 items' non-pattern worlds.
-  const r = FC.compare(blocks, blocks, items, FC.DEFAULT_CONTEXT);
+  const r = FC.compare(parseA, parseA2, items, FC.DEFAULT_CONTEXT);
   const elapsed = Date.now() - t0;
 
   FC.assertEq(r.buckets.onlyTheirsShows.length, 0, 'a filter must never be reported as showing something it, itself, hides');
   FC.assertEq(r.buckets.onlyMineShows.length, 0, 'same, the other direction');
   FC.assertEq(r.buckets.bothShowDiffer.length, 0, 'a filter cannot style-differ from itself');
   FC.assertEq(r.buckets.uncertain.length, 0,
-    'ZERO uncertain -- the model must never report a filter as disagreeing with itself, even for the 562 items whose OWN verdict is genuinely unknowable in isolation');
+    'ZERO uncertain, ON THE REAL CODE PATH -- this read 6 (the pattern-items) before the fix, and the ' +
+    'old acceptance test never saw it because it passed the same array twice');
   FC.assertEq(
     r.buckets.bothShowSame.length + r.buckets.bothHide.length + r.buckets.agreeVisibilityUnknown.length, 1170,
     'every item lands in one of the three AGREEMENT buckets (bothShowSame + bothHide + agreeVisibilityUnknown covers the whole pool)');
   FC.assertEq(r.boundExceededItems, 0, 'the classes x 2^facts bound is never exceeded on the real filter -- nothing was silently sampled or reported uncertain via the bound');
 
-  console.log('same-world self-comparison runtime (ms)', elapsed,
+  console.log('ACCEPTANCE (two separate parses) runtime (ms)', elapsed,
     'worldClassCount', r.worldClassCount, 'worldsEvaluated (post-reduction)', r.worldsEvaluated,
-    'hasExplicitModFactCount', r.hasExplicitModFactCount);
+    'hasExplicitModFactCount', r.hasExplicitModFactCount,
+    'baseTypeFactCandidates', r.baseTypeFactCandidates);
+});
+
+// GOLDEN — THE SHORTCUT IS A PERFORMANCE OPTIMISATION AND NOTHING ELSE.
+//
+// `blocksA === blocksB` may elide the second FC.evaluate call (same pure
+// function, same inputs => same result). It may NOT change a single answer. It
+// used to: it also carried a correctness special-case that skipped 'uncertain'
+// worlds, so the shortcut path reported 0 uncertain where the general path
+// reported 6. That made it a CORRECTNESS shortcut -- forbidden -- and it is what
+// let the modelling gap hide behind a green acceptance test.
+//
+// This pins the two paths to IDENTICAL results, bucket for bucket and total for
+// total, on the real filter. If the shortcut ever starts "helping" again, this
+// fails.
+FC.golden('the blocksA === blocksB shortcut and the general path produce IDENTICAL buckets on the real filter', (text) => {
+  const A  = FC.parseFilter(text).blocks;
+  const A2 = FC.parseFilter(text).blocks;
+  const { items } = FC.deriveItemSet([A, A2]);
+
+  const viaShortcut = FC.compare(A, A,  items, FC.DEFAULT_CONTEXT);   // blocksA === blocksB
+  const viaGeneral  = FC.compare(A, A2, items, FC.DEFAULT_CONTEXT);   // the real user's path
+
+  const counts = r => { const o = {}; for (const k of Object.keys(r.buckets)) o[k] = r.buckets[k].length; return o; };
+  FC.assertEq(counts(viaShortcut), counts(viaGeneral),
+    'the optimisation must be INVISIBLE in the results -- it reported {uncertain: 0} against the general path\'s {uncertain: 6} before this fix');
+  FC.assertEq(viaShortcut.totals, viaGeneral.totals, 'and the totals must be identical too');
+  FC.assertEq(viaGeneral.buckets.uncertain.length, 0, 'both of them being 6 would satisfy the equality above -- pin the actual value');
+
+  // Row for row, not just in aggregate.
+  const rowKey = r => r.rows.map(row => row.item.name + '|' + row.bucket + '|' + row.mineVisibility + '|' + row.theirsVisibility).join('\n');
+  FC.assertTrue(rowKey(viaShortcut) === rowKey(viaGeneral), 'every individual row lands in the same bucket with the same visibilities');
 });
 
 // GOLDEN: pin the exact bucket counts for the real filter vs itself, as a
@@ -1222,10 +1401,18 @@ FC.golden('ACCEPTANCE TEST: comparing the real filter against itself yields zero
 // against itself can decide precisely the items the filter alone can decide, and
 // not one more. What has NOT changed, and must never change: zero differences,
 // zero uncertain.
+//
+// RE-GROUNDED AGAIN (this task): now compares TWO SEPARATE PARSES, like the
+// acceptance test above and like every real user. The counts are UNCHANGED by
+// that switch (388 / 220 / 562, zero uncertain) -- which is exactly the claim
+// being made: the general path and the shortcut path agree. Before the fix they
+// did not (the general path put the 6 pattern-items in `uncertain`, leaving 556
+// in agreeVisibilityUnknown).
 FC.golden('same-world self-comparison bucket counts are pinned against the real filter (regression guard)', (text) => {
-  const { blocks } = FC.parseFilter(text);
-  const { items } = FC.deriveItemSet([blocks, blocks]);
-  const r = FC.compare(blocks, blocks, items, FC.DEFAULT_CONTEXT);
+  const blocks  = FC.parseFilter(text).blocks;
+  const blocks2 = FC.parseFilter(text).blocks;   // SEPARATE parse -- the real code path
+  const { items } = FC.deriveItemSet([blocks, blocks2]);
+  const r = FC.compare(blocks, blocks2, items, FC.DEFAULT_CONTEXT);
   const counts = {};
   for (const k of Object.keys(r.buckets)) counts[k] = r.buckets[k].length;
   FC.assertEq(counts, {
@@ -1416,17 +1603,18 @@ FC.golden('the comparator detects exactly one deleted Show block\'s effect on th
   const diffNames = r.buckets.bothShowDiffer.map(row => row.item.name).slice().sort();
   FC.assertEq(diffNames, targetBaseTypes.slice().sort(), 'the affected items are EXACTLY the 24 named in the deleted block -- nothing spurious');
 
-  // The 6 real pattern-items (Legacy of, Uncut Spirit/Skill/Support Gem,
-  // Medium, Colossal) show up as 'uncertain' here purely because this
-  // comparison is NOT a literal self-comparison (blocksA !== blocksB, so the
-  // provable-identity shortcut does not apply) -- their own BaseType-vs-
-  // pattern ambiguity is a pre-existing, unrelated residual (design doc:
-  // genuinely undecidable in principle), present regardless of which block
-  // was deleted, not an artifact of THIS edit. Confirmed precisely, not
-  // assumed: every uncertain row is a pattern-item, and there are no more or
-  // fewer than expected.
-  FC.assertEq(r.buckets.uncertain.length, 6, 'exactly the 6 real pattern-items, no more, no fewer');
-  FC.assertTrue(r.buckets.uncertain.every(row => row.item.isPattern), 'every uncertain row is a pattern-item -- nothing spurious hiding among them');
+  // AMENDED (this task): THE PATTERN-ITEM NOISE FLOOR IS GONE. This used to
+  // assert `uncertain.length === 6` -- the 6 real pattern-items (Legacy of, the
+  // three Uncut gems, Medium, Colossal), which came back uncertain in EVERY
+  // comparison of two separately-parsed filters, however trivial the edit,
+  // because their BaseType matching was left as an intra-filter unknown instead
+  // of a shared fact about the item. Six permanent false alarms under every real
+  // comparison the tool has ever done. Now that pattern-item BaseType matching is
+  // enumerated in the shared world, the two filters PROVABLY agree on all six
+  // (they are unaffected by deleting the currency block), and the only rows left
+  // are the 24 the edit actually touched. ZERO noise.
+  FC.assertEq(r.buckets.uncertain.length, 0,
+    'ZERO uncertain -- the 6-pattern-item noise floor is gone; the only rows reported are the ones the edit really changed');
 });
 
 // --- Rule diff (Task 6) ---
@@ -1599,6 +1787,24 @@ FC.golden('THE WHOLE POINT: relabeling ONLY the real !gold_pilehuge style token 
   FC.assertEq(d.changed[0].key, 'gold|stack3', 'keyed by the exact block whose style we relabeled');
   FC.assertEq(d.changed[0].mine.tag.style, 'gold_pilehuge', 'mine (the real, unmodified filter) keeps the original style');
   FC.assertEq(d.changed[0].theirs.tag.style, 'gold_pilesmall', 'theirs (the in-memory copy) carries the relabeled style -- this alone must trigger CHANGED');
+
+  // AND THE OTHER HALF OF THE CLAIM (added this task). `!style` lives in a
+  // COMMENT. It changes no condition and no action, so it can change nothing the
+  // game does -- and the BEHAVIOURAL comparison must therefore report ZERO
+  // differences and ZERO uncertainty. The rule diff is the ONLY channel that
+  // should speak.
+  //
+  // It did not used to be: this edit produced 6 `uncertain` rows -- the
+  // pattern-items -- because the two filters are two separate parses, so the
+  // `blocksA === blocksB` shortcut did not apply and their BaseType ambiguity
+  // was never resolved. A user relabelling one comment was shown six items the
+  // tool "could not decide" about. That noise floor sat under EVERY comparison.
+  const { items } = FC.deriveItemSet([origBlocks, modBlocks]);
+  const r = FC.compare(origBlocks, modBlocks, items, FC.DEFAULT_CONTEXT);
+  FC.assertEq(r.buckets.onlyMineShows.length + r.buckets.onlyTheirsShows.length + r.buckets.bothShowDiffer.length, 0,
+    'a comment-only relabel cannot change what the game does -- zero behavioural differences');
+  FC.assertEq(r.buckets.uncertain.length, 0,
+    'and ZERO uncertain -- this was 6 (the pattern-item noise floor) before the fix; the rule diff is the only channel that may speak here');
 });
 
 // GOLDEN. Disables exactly ONE real block in an in-memory copy of the text

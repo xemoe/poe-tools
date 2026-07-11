@@ -588,17 +588,23 @@
     setTimeout(function () {
       try {
         var ctx = readCtx();
-        // Identical file dropped into both zones is not a literal `===`
-        // self-compare by default (parseFilter runs twice, once per drop),
-        // even though the content is the same. The engine's own designed
-        // optimization (compare.js: "the one narrow OPTIMIZATION is a
-        // literal self-comparison") only fires on reference equality, and
-        // is what suppresses residual per-pattern-item ambiguity as a
-        // proven non-difference. Detecting byte-identical input here and
-        // reusing one blocks array for both sides is what makes "compare a
-        // filter against itself" behave exactly like the acceptance test
-        // expects (zero differences, zero uncertain) instead of leaving a
-        // handful of pattern items honestly-but-needlessly uncertain.
+        // PURE PERFORMANCE. Byte-identical input in both zones means both
+        // sides are the same pure function of the same world, so reusing one
+        // blocks array lets compare.js elide the second (provably identical)
+        // FC.evaluate call per world -- roughly halving the work.
+        //
+        // IT NO LONGER CHANGES A SINGLE ANSWER, AND IT MUST NOT. This line used
+        // to be load-bearing for CORRECTNESS: it was what made "drop the same
+        // file into both zones" report zero uncertain, because the general path
+        // -- the one every real two-file comparison takes -- left the 6
+        // pattern-items ('Legacy of', the Uncut gems, 'Medium', 'Colossal')
+        // permanently `uncertain`. So the tool's own headline acceptance check
+        // was answered by a fast path no real user ever takes, and the noise
+        // floor it concealed sat under every genuine comparison. The modelling
+        // gap behind it is fixed (pattern-item BaseType matching is a SHARED
+        // WORLD FACT now, like class and HasExplicitMod), and a golden test
+        // pins the two paths to identical buckets on the real filter -- so this
+        // is now nothing but a speed-up.
         var blocksA = state.A.blocks;
         var blocksB = (state.A.text === state.B.text) ? blocksA : state.B.blocks;
         var derived = FC.deriveItemSet([blocksA, blocksB]);
@@ -803,7 +809,10 @@
       '</tbody></table>' +
       '<p class="tiny muted">Diagnostics: ' + r.worldClassCount + ' distinct class string(s) pooled from both filters, ' +
         r.worldsEvaluated + ' after de-duplication, ' + r.hasExplicitModFactCount + ' distinct HasExplicitMod fact(s), ' +
-        r.boundExceededItems + ' item(s) exceeded the per-item enumeration bound.</p>'
+        r.baseTypeFactCandidates + ' distinct BaseType condition(s) (shared world facts for pattern-items), ' +
+        r.boundExceededItems + ' item(s) exceeded the per-item enumeration bound' +
+        (r.boundExceededItems ? ' and are reported <strong>uncertain</strong> for that reason — nothing was sampled or guessed' : '') +
+        '.</p>'
     );
   }
 

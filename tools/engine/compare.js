@@ -24,7 +24,7 @@
 // Only when the enumerated worlds genuinely disagree about the comparison
 // itself is the row 'uncertain'.
 //
-// Two dimensions are enumerated per item (design doc "5. Comparator", step 2):
+// Three dimensions are enumerated per item (design doc "5. Comparator", step 2):
 //   - CLASS: item.classCandidates if already resolved (non-null); otherwise
 //     one world per representative class string, drawn from EVERY class name
 //     mentioned by ANY Class condition in EITHER filter — including the
@@ -34,14 +34,26 @@
 //     class named nowhere.
 //   - HasExplicitMod: each distinct (op, values) condition instance that is
 //     REACHABLE for this item under the world's class assignment is an
-//     independent boolean fact (see reachableFactKeys below).
+//     independent boolean fact (see reachableFacts below).
+//   - BaseType-vs-PATTERN-ITEM: likewise. THIS THIRD DIMENSION IS THE FIX FOR
+//     THE MODELLING GAP THIS FILE'S OWN PRINCIPLE ALREADY IMPLIED. "Does this
+//     pattern-item match this BaseType condition?" is a FACT ABOUT THE ITEM —
+//     the same fact for both filters, exactly like class and HasExplicitMod —
+//     but it was left as an intra-filter unknown. The consequence: two
+//     IDENTICAL filters could not prove they agreed on a pattern-item, and the
+//     real filter's 6 pattern-items ('Legacy of', the three Uncut gems,
+//     'Medium', 'Colossal') sat permanently in `uncertain` — a noise floor
+//     under EVERY real comparison, so a comment-only edit "differed" in 6 rows.
+//     Most instances are settled outright by evaluator.js's two substring
+//     PROOFS; only what survives them is enumerated.
 //
 // There is NO "both uncertain therefore they agree" rule anywhere in this
 // file. It does not exist, on purpose (design doc, step 3): within a
-// fully-enumerated world nothing is uncertain for a non-pattern item — if
-// FC.evaluate ever disagrees, that is a bug in the enumeration (an undecidable
-// condition this design failed to account for), and it is reported loudly
-// (thrown — see assertPinned), never silently folded into an agreement bucket.
+// fully-enumerated world nothing is uncertain FOR ANY ITEM — pattern-items
+// included, as of this task — and if FC.evaluate ever disagrees, that is a bug
+// in the enumeration (an undecidable condition this design failed to account
+// for), and it is reported loudly (thrown — see assertPinned), never silently
+// folded into an agreement bucket.
 //
 // THE FINAL REVIEW FOUND THAT RULE STILL ALIVE IN THE STYLE DIMENSION, and it
 // is now dead there too: "both sides' style is unpinned, but their canonical
@@ -50,17 +62,17 @@
 // filters identical except red-vs-blue behind an undecidable condition compared
 // as `bothShowSame`. See classifyWorld.
 //
-// Exactly two things may legitimately leave a side un-pinned:
-//   - a PATTERN item's own BaseType-vs-pattern ambiguity (design doc:
-//     "genuinely undecidable in principle"), and
-//   - a block the parser had to mark `unevaluatable` (a body line this engine
-//     cannot read, surfaced to the user in a banner).
-// Both are reported honestly as `uncertain`. Everything else throws.
+// Exactly ONE thing may still legitimately leave a side un-pinned: a block the
+// parser had to mark `unevaluatable` (a body line this engine cannot read,
+// surfaced to the user in a banner). That is reported honestly as `uncertain`.
+// Everything else throws. The old second exemption — "a PATTERN item's own
+// BaseType-vs-pattern ambiguity" — is gone, because that ambiguity is a shared
+// world fact now, not an intra-filter unknown.
 //
-// The one narrow OPTIMIZATION is a literal self-comparison (`blocksA ===
-// blocksB`): comparing a value to itself is provably never a difference,
-// however its own residual ambiguity would eventually resolve, with no heuristic
-// involved at all.
+// `blocksA === blocksB` remains ONLY as a PURE PERFORMANCE optimisation (elide
+// the second, provably identical FC.evaluate call). It is no longer allowed to
+// influence a single bucket: a golden test pins the shortcut path and the
+// general path to IDENTICAL results on the real filter.
 window.FC = window.FC || {};
 (function (FC) {
   // A class value guaranteed not to collide with any real class name in
@@ -146,20 +158,51 @@ window.FC = window.FC || {};
     return reps;
   }
 
-  // Every HasExplicitMod condition instance in either filter's enabled
-  // blocks, alongside the block that carries it (needed to test the OTHER
-  // conditions in that block for reachability — see isBlockReachable).
-  function collectHasExplicitModOccurrences(blocks, into) {
+  // THE TWO SHARED-FACT DIMENSIONS. A condition of one of these keywords is
+  // the only kind FC.evaluate can still answer 'unknown' for once the world's
+  // class is pinned — i.e. the only kind that needs enumerating:
+  //
+  //   HasExplicitMod — "does this item carry these mods?" No mod data exists.
+  //   BaseType       — ONLY when asked of a PATTERN-item ("does this item's
+  //                    real, unseen name contain this substring?"). For a
+  //                    normal item BaseType is decided by the name, and for a
+  //                    pattern-item most instances are PROVEN true or false by
+  //                    evaluator.js's two substring proofs; whatever survives
+  //                    is a genuine fact. THIS DIMENSION IS THE FIX: it was
+  //                    left as an intra-filter unknown, so two IDENTICAL
+  //                    filters could not prove they agreed on a pattern-item
+  //                    and the real filter's 6 pattern-items sat permanently
+  //                    in `uncertain` — a noise floor under every comparison,
+  //                    which the headline acceptance test only ever dodged via
+  //                    the `blocksA === blocksB` reference-identity shortcut.
+  //
+  // Both are FACTS ABOUT THE ITEM — the same fact for both filters — which is
+  // precisely the design's rule for what belongs in the shared world rather
+  // than inside one filter's own evaluation.
+  const FACT_KEYWORDS = new Set(['HasExplicitMod', 'BaseType']);
+
+  // The canonical key identifying "the same fact" for a condition instance,
+  // and the item field the evaluator reads that fact back out of. Keeping the
+  // two maps separate (rather than one merged bag) means a HasExplicitMod key
+  // and a BaseType key can never collide, and the pre-existing
+  // `hasExplicitModFacts` contract is untouched.
+  const factKey  = (c) => c.keyword === 'BaseType' ? FC.baseTypeKey(c) : FC.hasExplicitModKey(c);
+  const factSlot = (c) => c.keyword === 'BaseType' ? 'baseTypeFacts'   : 'hasExplicitModFacts';
+
+  // Every candidate-fact condition instance in either filter's enabled blocks,
+  // alongside the block that carries it (needed to test the OTHER conditions
+  // in that block for reachability — see isBlockReachable).
+  function collectFactOccurrences(blocks, into) {
     for (const b of blocks) {
       if (!b.enabled) continue;
       for (const c of b.conditions) {
-        if (c.keyword === 'HasExplicitMod') into.push({ cond: c, block: b });
+        if (FACT_KEYWORDS.has(c.keyword)) into.push({ cond: c, block: b });
       }
     }
   }
 
   // Is `block` still capable of matching `worldItem` under `ctx`, ignoring
-  // ONE specific condition (`excludeCond`, its HasExplicitMod condition)?
+  // ONE specific condition (`excludeCond`, its candidate-fact condition)?
   // Re-uses FC.matchCondition itself — the exact function FC.evaluate calls
   // — so this can never diverge from the evaluator's own semantics. A
   // sibling condition that is definitely FALSE (Class doesn't match this
@@ -177,58 +220,95 @@ window.FC = window.FC || {};
     return true;
   }
 
-  // The reachable HasExplicitMod fact SIGNATURES (see FC.hasExplicitModKey)
-  // for one already-class-pinned world. Two occurrences of the identical
-  // condition text are ONE fact even if only one of their host blocks is
-  // reachable in this particular world (the other occurrence's block simply
-  // contributes no new information).
-  function reachableFactKeys(occurrences, worldItem, ctx) {
-    const keys = [];
+  // The LIVE FACTS for one already-class-pinned world: the condition instances
+  // that are (a) still genuinely UNDECIDABLE for this item and (b) REACHABLE.
+  //
+  // (a) is asked of FC.matchCondition itself, against a probe item carrying NO
+  //     facts at all — so the answer is exactly "would FC.evaluate have to say
+  //     'unknown' here?". This is what keeps the fact set MINIMAL and keeps
+  //     this function honest: a BaseType condition a normal item decides by
+  //     name, or that evaluator.js's two substring proofs settle outright for
+  //     this pattern-item, is NOT a fact and is never enumerated. (On the real
+  //     filter that is what collapses ~118 distinct BaseType instances down to
+  //     the ≤9 genuinely-open ones per pattern-item, per class-world.)
+  //
+  // (b) a fact sitting only in blocks that CANNOT fire in this world (a
+  //     definitely-false sibling condition rules them out) changes nothing, so
+  //     enumerating it would only double the work for identical answers. This
+  //     is sound in both directions: pinning a fact can only ever turn an
+  //     'unknown' into true/false, never turn a definite FALSE sibling true,
+  //     so a block ruled out in the probe stays ruled out in every world it
+  //     spawns — and a block ruled out never contributes its unknowns to
+  //     FC.evaluate at all (a block matches iff ALL its conditions do, and the
+  //     false sibling short-circuits first).
+  //
+  // Two occurrences of the identical condition text are ONE fact; the key is
+  // live if ANY of its host blocks is reachable.
+  function reachableFacts(occurrences, worldItem, ctx) {
+    const facts = [];
     const seen = new Set();
     for (const { cond, block } of occurrences) {
-      const key = FC.hasExplicitModKey(cond);
+      if (FC.matchCondition(cond, worldItem, ctx) !== 'unknown') continue;   // provably decided: not a fact
+      const key = factKey(cond);
       if (seen.has(key)) continue;
-      if (isBlockReachable(block, cond, worldItem, ctx)) { seen.add(key); keys.push(key); }
+      if (isBlockReachable(block, cond, worldItem, ctx)) {
+        seen.add(key);
+        facts.push({ key, slot: factSlot(cond) });
+      }
     }
-    return keys;
+    return facts;
   }
 
   // Bound on classes x 2^facts PER ITEM (design doc: "bound the enumeration
   // ... if an item exceeds the bound, report it uncertain and say so — never
   // silently sample"). Generously above anything the real filter produces
-  // (measured: at most 1-2 reachable facts per class-world, ~40 class-worlds
-  // -> well under three figures) while still catching a genuinely
-  // pathological filter rather than hanging or truncating silently.
+  // (measured, WITH the pattern-item BaseType dimension now included: the
+  // worst pattern-item, "Legacy of", enumerates 1600 worlds across 29
+  // representative class-worlds, at most 9 live facts in any one of them)
+  // while still catching a genuinely pathological filter rather than hanging
+  // or truncating silently.
   const WORLD_BOUND = 4096;
 
+  // `1 << n` is a 32-BIT signed shift: at n = 31 it goes NEGATIVE, so a naive
+  // `worlds.length + combos > WORLD_BOUND` would read as FALSE and the mask
+  // loop would then run ZERO times — silently producing an EMPTY world set and
+  // an item "compared" against nothing at all. Refuse long before that.
+  const MAX_FACT_BITS = 20;
+
   // Every fully-specified world to evaluate ONE item under: the Cartesian
-  // product of the class dimension and, per class-world, the reachable
-  // HasExplicitMod fact dimension. `onBoundExceeded` is called (and
-  // enumeration stops, never silently truncating mid-way through a partial,
-  // unrepresentative set) if the bound would be exceeded.
-  function worldsFor(item, reps, hemOccurrences, ctx, onBoundExceeded) {
+  // product of the class dimension and, per class-world, the live-fact
+  // dimension. `onBoundExceeded` is called (and enumeration stops, never
+  // silently truncating mid-way through a partial, unrepresentative set) if
+  // the bound would be exceeded.
+  function worldsFor(item, reps, factOccurrences, ctx, onBoundExceeded) {
     const classDims = item.classCandidates ? [item.classCandidates] : reps.map(cls => [cls]);
     const worlds = [];
     for (const classCands of classDims) {
       const base = { name: item.name, isPattern: item.isPattern, classCandidates: classCands };
-      const keys = reachableFactKeys(hemOccurrences, base, ctx);
-      const combos = 1 << keys.length;
+      const facts = reachableFacts(factOccurrences, base, ctx);
+      if (facts.length > MAX_FACT_BITS) { onBoundExceeded(); return null; }
+      const combos = 1 << facts.length;
       if (worlds.length + combos > WORLD_BOUND) { onBoundExceeded(); return null; }
       for (let mask = 0; mask < combos; mask++) {
-        const facts = {};
-        for (let i = 0; i < keys.length; i++) facts[keys[i]] = !!(mask & (1 << i));
-        worlds.push({ name: base.name, isPattern: base.isPattern,
-                      classCandidates: base.classCandidates, hasExplicitModFacts: facts });
+        const world = { name: base.name, isPattern: base.isPattern,
+                        classCandidates: base.classCandidates,
+                        hasExplicitModFacts: {}, baseTypeFacts: {} };
+        for (let i = 0; i < facts.length; i++) {
+          world[facts[i].slot][facts[i].key] = !!(mask & (1 << i));
+        }
+        worlds.push(world);
       }
     }
     return worlds;
   }
 
-  // Classifies a SINGLE world's pairing (a = mine, b = theirs). For a
-  // non-pattern item both sides are already proven fully pinned by the caller
-  // (assertPinned, below) — the only sides that legitimately arrive here
-  // un-pinned are a pattern item's BaseType-vs-pattern ambiguity, and a block
-  // the parser had to mark `unevaluatable`. Both are reported honestly.
+  // Classifies a SINGLE world's pairing (a = mine, b = theirs). BOTH sides are
+  // already proven fully pinned by the caller (assertPinned, below) — pattern
+  // items included, now that their BaseType facts are enumerated in the shared
+  // world. The ONE thing that may still legitimately arrive here un-pinned is a
+  // block the parser had to mark `unevaluatable` (a body line this engine
+  // cannot read, which we told the user about in a banner). That is reported
+  // honestly as `uncertain`.
   function classifyWorld(a, b) {
     if (a.visibility === 'uncertain' || b.visibility === 'uncertain') return 'uncertain';
 
@@ -272,32 +352,45 @@ window.FC = window.FC || {};
   function engineBugError(side, item, world, outcome, what) {
     return new Error(
       'FC.compare internal invariant violated: FC.evaluate returned ' + what + ' for the ' +
-      side + ' filter on a NON-PATTERN item ("' + item.name + '") inside a world this ' +
-      'comparator believes is fully pinned -- classCandidates ' +
+      side + ' filter on item "' + item.name + '"' + (world.isPattern ? ' (a pattern-item)' : '') +
+      ' inside a world this comparator believes is fully pinned -- classCandidates ' +
       JSON.stringify(world.classCandidates) + ', hasExplicitModFacts ' +
-      JSON.stringify(world.hasExplicitModFacts) + '. because: ' +
+      JSON.stringify(world.hasExplicitModFacts) + ', baseTypeFacts ' +
+      JSON.stringify(world.baseTypeFacts) + '. because: ' +
       JSON.stringify((outcome.styleUncertainBecause || []).map(c => c.keyword + '@' + c.line)) + '. ' +
-      'Design doc "5. Comparator" requires zero uncertainty inside an enumerated world for a ' +
-      'non-pattern item -- the world enumeration is missing an undecidable condition. This is a ' +
-      'bug to fix, not a case to paper over with an agreement heuristic.'
+      'Design doc "5. Comparator" requires zero uncertainty inside an enumerated world -- the ' +
+      'world enumeration is missing an undecidable condition. This is a bug to fix, not a case to ' +
+      'paper over with an agreement heuristic.'
     );
   }
 
   // THE STRICT INVARIANT (design doc "5. Comparator", step 2), extended by the
-  // final review to cover STYLE as well as visibility. A non-pattern item's
-  // world has every unknown pinned, so FC.evaluate must decide -- BOTH what the
-  // filter does with the item AND how it styles it. If it cannot, the world
+  // final review to cover STYLE as well as visibility. An enumerated world has
+  // every unknown pinned, so FC.evaluate must decide -- BOTH what the filter
+  // does with the item AND how it styles it. If it cannot, the world
   // enumeration is missing a fact, and that must be reported loudly rather than
   // silently folded into an agreement bucket.
   //
-  // MEASURED across all 23,232 non-pattern worlds of the real filter's
-  // self-comparison: `styleUncertain` is true ZERO times. `!isPattern =>
-  // !styleUncertain` is therefore a sound invariant on real input, and asserting
-  // it costs nothing -- while catching the next BaseArmour-shaped hole (a valid
-  // keyword the enumeration forgot) at the source instead of one layer down,
-  // where it can only manifest as a fabricated "they agree".
+  // EXTENDED AGAIN (this task) TO COVER PATTERN-ITEMS. It used to bail out on
+  // `world.isPattern` -- the exemption that let the modelling gap hide: a
+  // pattern-item's BaseType ambiguity was never enumerated, so its worlds came
+  // back 'uncertain' and the assert simply looked away. Now that pattern-item
+  // BaseType matching IS a shared world fact, a pattern-item is as fully pinned
+  // as any other item and gets held to the same standard. There is no exemption
+  // left for a whole CLASS of item -- only for uncertainty this engine has
+  // already SURFACED to the user (below).
+  //
+  // MEASURED after the fix, across every world of the real filter's
+  // self-comparison (pattern-items included): `styleUncertain` is true ZERO
+  // times, and `visibility === 'uncertain'` ZERO times. The invariant is sound
+  // on real input and costs nothing -- while catching the next BaseArmour-shaped
+  // hole (a valid keyword the enumeration forgot) at the source instead of one
+  // layer down, where it can only manifest as a fabricated "they agree".
   function assertPinned(side, item, world, outcome) {
-    if (world.isPattern) return;
+    // An `unevaluatable` block is a line the parser TOLD THE USER, in a banner,
+    // that it could not read. That uncertainty is honest and surfaced -- it is
+    // not a hole in this comparator's world enumeration. Any OTHER residual
+    // unknown inside a fully-pinned world IS such a hole.
     if (causedOnlyByUnevaluatable(outcome.styleUncertainBecause || [])) return;
     if (outcome.visibility === 'uncertain') throw engineBugError(side, item, world, outcome, "'uncertain'");
     if (outcome.styleUncertain) throw engineBugError(side, item, world, outcome, 'an UNPINNED STYLE');
@@ -317,16 +410,33 @@ window.FC = window.FC || {};
     collectAllClassConditions(blocksB, classConditions);
     const reps = representativeClasses(allClasses, classConditions);
 
-    const hemOccurrences = [];
-    collectHasExplicitModOccurrences(blocksA, hemOccurrences);
-    collectHasExplicitModOccurrences(blocksB, hemOccurrences);
-    const hemSignatures = new Set(hemOccurrences.map(o => FC.hasExplicitModKey(o.cond)));
+    const factOccurrences = [];
+    collectFactOccurrences(blocksA, factOccurrences);
+    collectFactOccurrences(blocksB, factOccurrences);
+    const hemSignatures = new Set(
+      factOccurrences.filter(o => o.cond.keyword === 'HasExplicitMod')
+                     .map(o => FC.hasExplicitModKey(o.cond)));
 
-    // Loading the SAME filter into both slots (the acceptance test) lets us
-    // prove agreement WITHOUT even calling FC.evaluate twice: if blocksA and
-    // blocksB are the identical array, evaluate(blocksA, w, ctx) and
-    // evaluate(blocksB, w, ctx) are, by construction, the same computation on
-    // the same input.
+    // PURE PERFORMANCE, AND NOTHING ELSE. If blocksA and blocksB are the
+    // identical array, then FC.evaluate(blocksA, w, ctx) and
+    // FC.evaluate(blocksB, w, ctx) are the same pure function applied to the
+    // same inputs, so reusing the first result for the second is not an
+    // approximation of the general path -- it IS the general path, with one
+    // redundant call elided. It changes no bucket, no total, and no row.
+    //
+    // IT MUST NOT DO ANYTHING ELSE. It used to ALSO carry a correctness
+    // special-case ("if this is a self-compare and the world came back
+    // uncertain, skip the world"), and that quietly made the two paths
+    // DISAGREE: the real filter self-compared via the shortcut reported 0
+    // uncertain, while the SAME filter compared against a SEPARATE PARSE of
+    // the same bytes reported 6 -- the pattern-items. The headline acceptance
+    // test was passing only because it happened to pass the same array twice;
+    // it proved nothing about the path a real user takes (two files, always
+    // two separate parses), and would have passed even if the comparator were
+    // completely broken for distinct inputs. The special-case is DELETED, the
+    // modelling gap it was hiding is FIXED (pattern-item BaseType facts are
+    // enumerated in the shared world), and a golden test now pins the two
+    // paths to identical buckets on the real filter.
     const selfCompare = (blocksA === blocksB);
 
     const buckets = { onlyTheirsShows: [], onlyMineShows: [], bothShowDiffer: [],
@@ -336,7 +446,7 @@ window.FC = window.FC || {};
 
     const rows = items.map(item => {
       let boundExceeded = false;
-      const worlds = worldsFor(item, reps, hemOccurrences, ctx, () => { boundExceeded = true; });
+      const worlds = worldsFor(item, reps, factOccurrences, ctx, () => { boundExceeded = true; });
       if (boundExceeded) boundExceededItems++;
 
       let sawUncertain = boundExceeded;   // exceeding the bound IS reported uncertain, never sampled
@@ -381,17 +491,6 @@ window.FC = window.FC || {};
         noteVis('theirs', b.visibility);
 
         if (!foundDecided) { repA = a; repB = b; }
-
-        if (selfCompare && a.visibility === 'uncertain') {
-          // Only reachable for a PATTERN item, or one whose block the parser
-          // marked unevaluatable: a === b LITERALLY (the same evaluate() call
-          // was reused for both sides), so this world is PROVABLY no difference,
-          // however its own residual ambiguity would eventually resolve -- not a
-          // heuristic, just recognising that a value equals itself. It supplies
-          // no visibility evidence (noteVis already recorded that above), and no
-          // bucket evidence either.
-          continue;
-        }
 
         const wb = classifyWorld(a, b);
         if (!foundDecided && wb !== 'uncertain') { repA = a; repB = b; foundDecided = true; }
@@ -457,6 +556,12 @@ window.FC = window.FC || {};
       worldClassCount: allClasses.size,        // raw distinct class-pool strings (both shapes, both filters)
       worldsEvaluated: reps.length,             // after equivalence-class reduction
       hasExplicitModFactCount: hemSignatures.size,
+      // Distinct BaseType condition instances that COULD become a shared world
+      // fact for a pattern-item. How many actually do is per-item and per-class-
+      // world (evaluator.js's two substring proofs settle most of them outright).
+      baseTypeFactCandidates: new Set(
+        factOccurrences.filter(o => o.cond.keyword === 'BaseType')
+                       .map(o => FC.baseTypeKey(o.cond))).size,
       boundExceededItems,
     };
   };

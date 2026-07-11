@@ -36,8 +36,19 @@ window.FC = window.FC || {};
   //     instance still resolves 'unknown'. This mirrors exactly how Class and
   //     BaseType already consult `item.classCandidates` / `item.isPattern`
   //     instead of being blanket-unknown.
-  //   - BaseType against a pattern-item (isPattern: true) — genuinely
-  //     undecidable in principle (a pattern is not a real, nameable base).
+  //   - BaseType against a pattern-item (isPattern: true) — see the BaseType
+  //     case below. This used to be a BLANKET 'unknown', and that was the
+  //     design's own principle applied to Class and HasExplicitMod but NOT
+  //     here: "does this pattern-item match this BaseType condition?" is a
+  //     FACT ABOUT THE ITEM, the same fact for both filters, so it belongs in
+  //     the shared world, not stranded inside one filter's evaluation. Left
+  //     intra-filter, two IDENTICAL filters could not prove they agreed on a
+  //     pattern-item, and the real filter's 6 pattern-items came back
+  //     `uncertain` against a separately-parsed copy of ITSELF — a permanent
+  //     noise floor under every real comparison, and the reason the headline
+  //     acceptance test only ever passed through the `blocksA === blocksB`
+  //     reference-identity shortcut. It is a pinnable shared fact now, exactly
+  //     like HasExplicitMod (`FC.baseTypeKey` / `item.baseTypeFacts`).
   //
   // AMENDED AGAIN (final review, this task): BaseArmour, BaseEvasion and
   // BaseEnergyShield used to be here too, and that was a CRASH, not a
@@ -75,6 +86,15 @@ window.FC = window.FC || {};
   // compare.js (which builds the per-world fact assignments) and evaluator.js
   // (which consults them) can never diverge on what "the same instance" means.
   FC.hasExplicitModKey = (c) => c.op + '|' + c.values.join(',');
+
+  // The same idea, for the OTHER genuinely-undecidable condition: a BaseType
+  // condition asked of a PATTERN-item. Two occurrences of the identical
+  // condition text (same op, same values, in either filter) ask the identical
+  // question about the item's real name, so they are ONE shared boolean fact.
+  // `op` is '==' (exact) or null (bare/substring) — String() keeps the two
+  // shapes distinct in the key, so `BaseType == "Medium"` and
+  // `BaseType "Medium"` can never be conflated into one fact.
+  FC.baseTypeKey = (c) => String(c.op) + '|' + c.values.join(',');
 
   // The full Context shape (design doc "3. Context" + "5. Comparator") and its
   // endgame-preset defaults. Exposed so callers (tests, and later the UI)
@@ -129,7 +149,49 @@ window.FC = window.FC || {};
 
     switch (c.keyword) {
       case 'BaseType': {
-        if (item.isPattern) return 'unknown';        // pattern vs pattern is undecidable
+        // A PATTERN-ITEM is not a nameable base: it stands for SOME concrete
+        // name N that neither filter ever names exactly, of which the pattern
+        // string (item.name, e.g. "Uncut Spirit Gem" or "Colossal") is a
+        // SUBSTRING. That single premise -- P is a substring of N -- is enough
+        // to PROVE the answer for most BaseType conditions, and the two proofs
+        // below are proofs, not heuristics:
+        //
+        //   `BaseType == v1 v2 ...` (exact): N === v requires v to CONTAIN P
+        //     (N contains P, so anything equal to N contains P). If NO listed
+        //     value contains P, no listed value can be N -> decidably FALSE.
+        //     On the real filter this alone settles all 131 exact BaseType
+        //     conditions for every one of the 6 pattern-items.
+        //
+        //   bare `BaseType v1 v2 ...` (substring): if any listed value v is
+        //     itself a SUBSTRING OF P, then v ⊆ P ⊆ N, so N contains v
+        //     -> decidably TRUE. (Pattern "Uncut Spirit Gem" vs the rule
+        //     `BaseType "Uncut"`: every item that pattern stands for is an
+        //     Uncut gem. There is nothing to guess.)
+        //
+        // Whatever survives both proofs is a GENUINE, IRREDUCIBLE FACT ABOUT
+        // THE ITEM -- "is v a substring of this item's real name, somewhere we
+        // cannot see?" -- and, being a fact about the ITEM, it is the SAME
+        // fact for both filters. So it is pushed OUT into the shared world and
+        // pinned there by compare.js's per-world enumeration (keyed by
+        // FC.baseTypeKey), exactly as HasExplicitMod is. Only an UNPINNED
+        // instance still resolves 'unknown' -- so a caller using FC.evaluate
+        // on its own (no `baseTypeFacts`) sees only the two new PROOFS, never
+        // a guess.
+        if (item.isPattern) {
+          const P = item.name;
+          if (c.op === '==') {
+            if (!c.values.some(v => v.includes(P))) return false;   // PROVEN false
+          } else if (c.values.some(v => P.includes(v))) {
+            return true;                                            // PROVEN true
+          }
+          if (item.baseTypeFacts) {
+            const key = FC.baseTypeKey(c);
+            if (Object.prototype.hasOwnProperty.call(item.baseTypeFacts, key)) {
+              return !!item.baseTypeFacts[key];
+            }
+          }
+          return 'unknown';                          // genuinely undecidable, and unpinned
+        }
         return c.op === '=='
           ? c.values.includes(item.name)             // exact
           : c.values.some(v => item.name.includes(v)); // SUBSTRING — raw, uncorrected
