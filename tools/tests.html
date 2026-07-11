@@ -1,0 +1,40 @@
+<!-- tools/tests.html -->
+<!doctype html><meta charset="utf-8"><title>filter-compare tests</title>
+<style>
+ body{font:14px/1.5 system-ui;margin:2rem;max-width:60rem}
+ .pass{color:#0a0}.fail{color:#c00}
+ li{font-family:ui-monospace,monospace}
+ #drop{border:2px dashed #999;padding:2rem;text-align:center;margin:1rem 0}
+</style>
+<h1>filter-compare tests</h1>
+<h2>Unit tests</h2><ul id="units"></ul>
+<h2>Golden tests <small>(against your real filter)</small></h2>
+<div id="drop">Drop <code>0.5/POE2_0_0_5.filter</code> here to run golden tests</div>
+<ul id="goldens"></ul>
+
+<script src="engine/testkit.js"></script>
+<script src="engine/parser.js"></script>
+<script src="engine/itemset.js"></script>
+<script src="engine/evaluator.js"></script>
+<script src="engine/compare.js"></script>
+<script src="engine/rulediff.js"></script>
+<script src="engine/tests.js"></script>
+<script>
+ const render = (results, el) => {
+   el.innerHTML = results.map(r =>
+     `<li class="${r.pass ? 'pass' : 'fail'}">${r.pass ? 'PASS' : 'FAIL'} — ${r.name}` +
+     (r.error ? `<br>&nbsp;&nbsp;&nbsp;&nbsp;${r.error}` : '') + `</li>`).join('');
+   const failed = results.filter(r => !r.pass).length;
+   el.insertAdjacentHTML('beforebegin',
+     `<p><b>${results.length - failed}/${results.length} passed</b></p>`);
+ };
+ render(FC.runAll(null), document.getElementById('units'));
+
+ const drop = document.getElementById('drop');
+ drop.addEventListener('dragover', e => e.preventDefault());
+ drop.addEventListener('drop', async e => {
+   e.preventDefault();
+   const text = await e.dataTransfer.files[0].text();
+   render(FC.runAll(text), document.getElementById('goldens'));
+ });
+</script>
