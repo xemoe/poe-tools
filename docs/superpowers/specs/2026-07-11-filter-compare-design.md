@@ -60,7 +60,11 @@ Scan the `BaseType` / `Class` conditions of **both** filters:
 - Bare `BaseType "X"` → **substring pattern**. Expand against the pool of concrete names gathered from both files. `"Liquid "` and `"Omen "` carry load-bearing trailing spaces; match on the raw string, never a trimmed one.
 - `Class == "X"` → a class-level entry, used when no concrete base is known.
 
-Each derived item carries `{ name, class }`, class inferred from a co-occurring `Class` condition where present.
+**Patterns that expand to nothing become pattern-items.** If no filter ever names a matching base exactly, the pattern still enters the item set as a synthetic item displayed as e.g. `Liquid …` (pattern). Without this, any item family that both filters only ever reference by substring would silently disappear from the comparison — the tool would omit real differences and look clean. A pattern-item matches a `BaseType` condition iff the condition's substring relation holds against the pattern; where that is undecidable it evaluates to `unknown` and the item lands in the `uncertain` bucket.
+
+**Class resolution.** Evaluating `Class ==` requires knowing an item's class, but many blocks give a `BaseType` with no `Class`. Build a **cross-filter class map** from every block in *both* files that pins an exact `BaseType` alongside a `Class`. Items whose class cannot be resolved from that map make `Class` conditions evaluate to `unknown` → `uncertain`, rather than being assumed to match or not match.
+
+This is a load-bearing accuracy risk: if the class map resolves poorly, the `uncertain` bucket swells and the tool loses its value. **The item-set stage must therefore report its own coverage** — how many derived items got a resolved class, and how many patterns expanded to zero. If coverage is bad, that is a visible number, not a silent degradation.
 
 **Known limit:** a rule scoped only by class (e.g. all Body Armours) yields a class-level result, not per-item results. Accepted — it needs no external item database, works offline, and cannot go stale on a patch.
 
@@ -165,6 +169,9 @@ Never fail silently, never guess.
 | Rare gear, area 30 | not hidden by L2251 |
 | Substring matching | `BaseType "Liquid "` matches `Liquid Emotion`; `BaseType == "Omen"` does not match `Omen of Amelioration` |
 | Untagged block | L3315 parses, with `tag: null` |
+| Class map coverage | ≥ 60 blocks pin an exact `BaseType` alongside a `Class` (verified) — the map must be built from all of them |
+
+**The substring test that matters most.** `BaseType "Omen "` (L3711, trailing space) matches `"Omen of Chance"` — and *also* matches `"Omen Sceptre"`, a weapon, because the trailing space only requires a following word, not an item category. Likewise `BaseType "Liquid "` (L3469) matches `"Liquid Despair"` *and* `"Liquid Verisium"`, a rune. Both cross-category matches are real behaviour of the shipped filter and the engine must reproduce them exactly. An implementation that "helpfully" scopes substring matches to the expected item family would diverge from the game.
 
 If the parser miscounts blocks, these fail immediately. That is the point.
 
