@@ -422,22 +422,31 @@ FC.test('the Class tri-state over a candidate set: partial overlap is uncertain,
 // to destroy the tool -- 1117 of 1170 items (95.5%) came back 'uncertain' at
 // the default endgame context, because of a single early rule with no
 // Class/BaseType restriction (0.5/POE2_0_0_5.filter:424-426, `TwiceCorrupted
-// True` + `Rarity Rare`). They are removed from UNDECIDABLE below; the
-// genuinely-undecidable set that remains is the 11 keywords the design doc
-// lists, plus AlwaysShow (kept undecidable -- see evaluator.js's comment on
-// UNDECIDABLE for why, and task-4-report.md for the measured consequence).
+// True` + `Rarity Rare`). They are removed from UNDECIDABLE below.
+//
+// AMENDED AGAIN (design doc "5. Comparator", this task): AlwaysShow,
+// UnidentifiedItemTier, GemLevel, DropLevel, Width, Height, IsVaalUnique and
+// HasVaalUniqueMod are removed from UNDECIDABLE too, for exactly the same
+// reason -- `AlwaysShow True` (0.5/POE2_0_0_5.filter:1890) sits in a block
+// gated only by Rarity + a 21-class equipment allowlist, so as an unknown it
+// poisoned every equipment item, the same failure mode TwiceCorrupted caused.
+// The genuinely-undecidable set that remains is HasExplicitMod (still
+// blanket-'unknown' for any caller that does not independently pin a specific
+// instance -- see evaluator.js's `FC.hasExplicitModKey` mechanism) plus
+// BaseArmour/BaseEvasion/BaseEnergyShield (no base-defence table exists;
+// zero enabled occurrences in the real filter today).
 FC.test('FC.UNDECIDABLE is exposed as the produced interface artifact and contains only the genuinely undecidable keywords', () => {
   FC.assertTrue(FC.UNDECIDABLE instanceof Set, 'must be a Set');
-  for (const kw of ['HasExplicitMod', 'HasVaalUniqueMod', 'IsVaalUnique',
-    'UnidentifiedItemTier', 'GemLevel', 'DropLevel',
-    'Height', 'Width', 'BaseArmour', 'BaseEvasion', 'BaseEnergyShield', 'AlwaysShow']) {
+  for (const kw of ['HasExplicitMod', 'BaseArmour', 'BaseEvasion', 'BaseEnergyShield']) {
     FC.assertTrue(FC.UNDECIDABLE.has(kw), `${kw} must be undecidable`);
   }
-  FC.assertEq(FC.UNDECIDABLE.size, 12, 'exactly these 12, no more, no fewer');
+  FC.assertEq(FC.UNDECIDABLE.size, 4, 'exactly these 4, no more, no fewer');
 });
 
-FC.test('TwiceCorrupted, Mirrored, Identified, AnyEnchantment and WaystoneTier are NOT undecidable -- they are context-driven (the fix)', () => {
-  for (const kw of ['TwiceCorrupted', 'Mirrored', 'Identified', 'AnyEnchantment', 'WaystoneTier']) {
+FC.test('TwiceCorrupted, Mirrored, Identified, AnyEnchantment, WaystoneTier, AlwaysShow, UnidentifiedItemTier, GemLevel, DropLevel, Width, Height, IsVaalUnique and HasVaalUniqueMod are NOT undecidable -- they are context-driven (the fix)', () => {
+  for (const kw of ['TwiceCorrupted', 'Mirrored', 'Identified', 'AnyEnchantment', 'WaystoneTier',
+    'AlwaysShow', 'UnidentifiedItemTier', 'GemLevel', 'DropLevel', 'Width', 'Height',
+    'IsVaalUnique', 'HasVaalUniqueMod']) {
     FC.assertTrue(!FC.UNDECIDABLE.has(kw), `${kw} must no longer be in UNDECIDABLE`);
   }
 });
@@ -484,6 +493,50 @@ FC.test('Mirrored True, Identified True, AnyEnchantment True and WaystoneTier >=
   const waystone = FC.parseFilter('Show\n\tWaystoneTier >= 10\n').blocks;
   FC.assertEq(FC.evaluate(waystone, item, { ...EVAL_CTX, waystoneTier: 15 }).visibility, 'show', 'WaystoneTier >= 10, ctx.waystoneTier 15');
   FC.assertEq(FC.evaluate(waystone, item, { ...EVAL_CTX, waystoneTier: 0 }).visibility, 'hide', 'WaystoneTier >= 10, ctx.waystoneTier 0 (not a waystone)');
+});
+
+// --- Context-driven item-states, round two (this task, design doc "5.
+// Comparator", step 1) --- AlwaysShow, UnidentifiedItemTier, GemLevel,
+// DropLevel, Width, Height, IsVaalUnique and HasVaalUniqueMod: pinned by
+// Context exactly like the five above, not guessed and not left undecidable.
+FC.test('AlwaysShow, IsVaalUnique and HasVaalUniqueMod (booleans) each evaluate from context, not unknown', () => {
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+
+  const alwaysShow = FC.parseFilter('Show\n\tAlwaysShow True\n').blocks;
+  FC.assertEq(FC.evaluate(alwaysShow, item, { ...EVAL_CTX, alwaysShow: true }).visibility, 'show', 'AlwaysShow True, ctx.alwaysShow true');
+  FC.assertEq(FC.evaluate(alwaysShow, item, { ...EVAL_CTX, alwaysShow: false }).visibility, 'hide', 'AlwaysShow True, ctx.alwaysShow false');
+
+  const vaalUnique = FC.parseFilter('Show\n\tIsVaalUnique True\n').blocks;
+  FC.assertEq(FC.evaluate(vaalUnique, item, { ...EVAL_CTX, isVaalUnique: true }).visibility, 'show', 'IsVaalUnique True, ctx.isVaalUnique true');
+  FC.assertEq(FC.evaluate(vaalUnique, item, { ...EVAL_CTX, isVaalUnique: false }).visibility, 'hide', 'IsVaalUnique True, ctx.isVaalUnique false');
+
+  const vaalMod = FC.parseFilter('Show\n\tHasVaalUniqueMod True\n').blocks;
+  FC.assertEq(FC.evaluate(vaalMod, item, { ...EVAL_CTX, hasVaalUniqueMod: true }).visibility, 'show', 'HasVaalUniqueMod True, ctx.hasVaalUniqueMod true');
+  FC.assertEq(FC.evaluate(vaalMod, item, { ...EVAL_CTX, hasVaalUniqueMod: false }).visibility, 'hide', 'HasVaalUniqueMod True, ctx.hasVaalUniqueMod false');
+});
+
+FC.test('UnidentifiedItemTier, GemLevel, DropLevel, Width and Height (numeric) each evaluate from context, not unknown', () => {
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+
+  const uit = FC.parseFilter('Show\n\tUnidentifiedItemTier >= 4\n').blocks;
+  FC.assertEq(FC.evaluate(uit, item, { ...EVAL_CTX, unidentifiedItemTier: 5 }).visibility, 'show', 'UnidentifiedItemTier >= 4, ctx 5');
+  FC.assertEq(FC.evaluate(uit, item, { ...EVAL_CTX, unidentifiedItemTier: 0 }).visibility, 'hide', 'UnidentifiedItemTier >= 4, ctx 0 (default)');
+
+  const gem = FC.parseFilter('Show\n\tGemLevel >= 20\n').blocks;
+  FC.assertEq(FC.evaluate(gem, item, { ...EVAL_CTX, gemLevel: 20 }).visibility, 'show', 'GemLevel >= 20, ctx 20');
+  FC.assertEq(FC.evaluate(gem, item, { ...EVAL_CTX, gemLevel: 0 }).visibility, 'hide', 'GemLevel >= 20, ctx 0 (default)');
+
+  const drop = FC.parseFilter('Show\n\tDropLevel < 8\n').blocks;
+  FC.assertEq(FC.evaluate(drop, item, { ...EVAL_CTX, dropLevel: 5 }).visibility, 'show', 'DropLevel < 8, ctx 5');
+  FC.assertEq(FC.evaluate(drop, item, { ...EVAL_CTX, dropLevel: 10 }).visibility, 'hide', 'DropLevel < 8, ctx 10');
+
+  const width = FC.parseFilter('Show\n\tWidth <= 2\n').blocks;
+  FC.assertEq(FC.evaluate(width, item, { ...EVAL_CTX, width: 2 }).visibility, 'show', 'Width <= 2, ctx 2 (default is 1, also matching)');
+  FC.assertEq(FC.evaluate(width, item, { ...EVAL_CTX, width: 3 }).visibility, 'hide', 'Width <= 2, ctx 3');
+
+  const height = FC.parseFilter('Show\n\tHeight 1\n').blocks;
+  FC.assertEq(FC.evaluate(height, item, { ...EVAL_CTX, height: 1 }).visibility, 'show', 'Height 1 (bare == 1), ctx 1 (default)');
+  FC.assertEq(FC.evaluate(height, item, { ...EVAL_CTX, height: 2 }).visibility, 'hide', 'Height 1, ctx 2');
 });
 
 FC.test('Corrupted with a missing value is unknown, not true', () => {
@@ -699,7 +752,15 @@ FC.golden('across all 379 real unique-tagged BaseType names, the two-world fix r
     const v = FC.evaluate(blocks, it, ctx).visibility;
     if (v === 'uncertain') uncertain++; else decided++;
   }
-  FC.assertEq({ decided, uncertain }, { decided: 88, uncertain: 291 }, 'decided/uncertain split across every real named unique base at Rarity: Unique');
+  // RE-MEASURED (this task, design doc "5. Comparator", step 1): was
+  // { decided: 88, uncertain: 291 } before AlwaysShow/UnidentifiedItemTier/
+  // GemLevel/DropLevel/Width/Height/IsVaalUnique/HasVaalUniqueMod moved from
+  // UNDECIDABLE into Context. Moving them out resolves 5 more unique bases
+  // whose only remaining ambiguity was one of these eight conditions (e.g. a
+  // Vaal-specific or gem-specific unique tier gated by IsVaalUnique/GemLevel
+  // alongside their own Class check) -- an improvement, not a regression;
+  // re-pinned here as the new measured baseline.
+  FC.assertEq({ decided, uncertain }, { decided: 93, uncertain: 286 }, 'decided/uncertain split across every real named unique base at Rarity: Unique');
   console.log('unique-base decided/uncertain split (Rarity: Unique)', { decided, uncertain, total: uniqueNames.size });
 });
 
@@ -732,36 +793,34 @@ FC.golden('isolated confirmation: Divine Orb decides true against the real curre
 });
 
 // A generic Rare ring stand-in (no dedicated BaseType tier of its own -- same
-// hand-built shape used throughout this suite since task 4). MEASURED, not
-// assumed: at AreaLevel 82 it is STILL genuinely 'uncertain' end-to-end after
-// the two-world fix, but the reason has fundamentally changed shape --
-//   - it is NOT a cap artifact (branchCapHit: false) and NOT because the
-//     search "gave up" at the first ambiguity.
-//   - it is a REAL disagreement between (a) several early rules whose only
-//     gate is the genuinely-undecidable UnidentifiedItemTier plus the
-//     AlwaysShow directive (0.5/POE2_0_0_5.filter:1165, 1178, 1889 -- all
-//     "Show", no Continue, no AreaLevel restriction) and (b) the endgame rare
-//     hide layer ($tier->raresendgame, L2251) which WOULD hide it. Some
-//     worlds show it, some hide it -- a genuine disagreement, not a guess.
-// Confirmed separately (see the report) that L2251 and L630 still decide
-// ZERO of the real 1170 items end-to-end for the same underlying reason: a
-// UnidentifiedItemTier-gated Show rule (or AlwaysShow) sits in front of them
-// for every equipment class that lacks its own earlier concrete tier. This is
-// an honest structural fact about the filter, not a defect in the fix -- the
-// isolated test below confirms the Class+AreaLevel mechanism itself is sound.
-FC.golden('a generic Rare Iron Ring stand-in end-to-end: genuinely uncertain (two live, disagreeing worlds), never a cap artifact', (text) => {
+// hand-built shape used throughout this suite since task 4).
+//
+// RE-MEASURED (this task, design doc "5. Comparator", step 1): before
+// AlwaysShow/UnidentifiedItemTier moved from UNDECIDABLE into Context, this
+// item was genuinely 'uncertain' at AreaLevel 82 -- a real disagreement
+// between several early rules whose only gate was one of those two
+// (undecidable) conditions and the endgame rare hide layer. Now that both are
+// pinned by Context (defaults: alwaysShow false, unidentifiedItemTier 0),
+// those early rules DEFINITIVELY fail to match (0 does not satisfy `>= 4`;
+// false does not satisfy `True`) instead of forking two live worlds -- so
+// this item is now FULLY DECIDED at both area levels: exactly the property
+// this task's comparator fix depends on (a pinned class + pinned context
+// leaves nothing ambiguous for a non-pattern item with no HasExplicitMod on
+// its path). This is an improvement, not a regression -- re-pinned as the new
+// measured baseline.
+FC.golden('a generic Rare Iron Ring stand-in end-to-end: now FULLY DECIDED at both area levels (AlwaysShow/UnidentifiedItemTier are pinned by Context, not forked)', (text) => {
   const { blocks } = FC.parseFilter(text);
   const item = { name: 'Iron Ring', classCandidates: ['Rings'], isPattern: false };
 
   const maps = FC.evaluate(blocks, item, { ...FC.DEFAULT_CONTEXT, areaLevel: 82 });
-  FC.assertEq(maps.visibility, 'uncertain', 'a genuine disagreement between early Show-only-if-AlwaysShow/UnidentifiedItemTier rules and the eventual endgame hide layer');
-  FC.assertEq(maps.branchCapHit, false, 'a real disagreement, not a resource limit -- only 5 fork points are involved, well under the cap of 16');
-  FC.assertTrue(maps.uncertainBecause.some(c => c.keyword === 'AlwaysShow'), 'AlwaysShow is one of the branching conditions');
-  FC.assertTrue(maps.uncertainBecause.some(c => c.keyword === 'UnidentifiedItemTier'), 'UnidentifiedItemTier is one of the branching conditions');
+  FC.assertEq(maps.visibility, 'hide', 'AlwaysShow/UnidentifiedItemTier-gated rules definitively fail to match at their Context defaults, so the walk falls straight through to the endgame rare hide layer -- decided, no guess');
+  FC.assertEq(maps.uncertainBecause, [], 'nothing left to explain -- the class is pinned and no HasExplicitMod condition is on this item\'s path');
+  FC.assertEq(maps.branchCapHit, false, 'no cap exists any more to hit');
 
   const lvl = FC.evaluate(blocks, item, { ...FC.DEFAULT_CONTEXT, areaLevel: 30 });
-  FC.assertEq(lvl.visibility, 'show', 'while levelling, AreaLevel < 65 takes the endgame hide layer itself out of play entirely -- World A (AlwaysShow true) and World B (falls through with nothing left to hide it) now AGREE: show');
-  FC.assertEq(lvl.styleUncertain, true, 'both worlds show it, but style still differs between them (the AlwaysShow block\'s own styling vs falling through with none) -- decided visibility, undetermined style');
+  FC.assertEq(lvl.visibility, 'show', 'while levelling, a real levelling-rare-jewellery tier decides it directly');
+  FC.assertEq(lvl.uncertainBecause, [], 'nothing left to explain here either');
+  FC.assertEq(lvl.styleUncertain, false, 'fully decided, styling included -- no residual ambiguity of any kind for this item');
 });
 
 // The REAL derived "Iron Ring" item (as opposed to the hand-built classCandidates:['Rings']
@@ -785,10 +844,9 @@ FC.golden('a generic Rare Iron Ring stand-in end-to-end: genuinely uncertain (tw
 //                                                        reached only if :5149 does not match.
 //   AreaLevel 30 -- a DIFFERENT genuine disagreement (the endgame layer is out of play at this
 //   level, same as the synthetic stand-in above) between
-//     SHOW: :4602  $type->leveling->rare->universal $tier->highertier4 -- gated by BOTH
-//                                                        UnidentifiedItemTier >= 4 (genuinely
-//                                                        undecidable) AND the same unresolved
-//                                                        Class check.
+//     SHOW: :4602  $type->leveling->rare->universal $tier->highertier4 -- gated by the same
+//                                                        unresolved Class check (Iron Ring's
+//                                                        classCandidates is null).
 //     HIDE: :5149  the same final hide-layer as above (canonical-world decidedBy is :4820, a
 //                                                        DIFFERENT, definite leveling-rare-hide
 //                                                        block, since AreaLevel/Rarity are known
@@ -799,7 +857,18 @@ FC.golden('a generic Rare Iron Ring stand-in end-to-end: genuinely uncertain (tw
 // task's stated expectation, which (like the original task-4 brief's Iron Ring claim) turns out
 // not to hold once measured against the real filter's actual structure and this item's actual,
 // unresolved class evidence.
-FC.golden('the REAL derived "Iron Ring" (not the synthetic stand-in) is genuinely, provably uncertain at both areaLevel 82 and 30 -- not simply hidden/shown by $tier->raresendgame as a naive reading suggests', (text) => {
+//
+// RE-MEASURED (this task, design doc "5. Comparator", step 1): UnidentifiedItemTier at :4603 used
+// to be one of the branching reasons at AreaLevel 30 (it was undecidable). Now that it is pinned
+// by Context (default 0, so `UnidentifiedItemTier >= 4` definitively fails), it no longer
+// contributes -- but this item is STILL genuinely uncertain at both area levels, for a reason that
+// was ALWAYS present alongside it and is untouched by this task: Iron Ring's classCandidates is
+// null, so every Class condition on its path remains genuinely unresolved (this is exactly the
+// residual the design doc says survives: Class-ambiguity for a classCandidates:null item, and
+// HasExplicitMod). This is the clean, real-filter confirmation that Step 1 removed exactly the
+// AlwaysShow/UnidentifiedItemTier-shaped false ambiguity and nothing else -- the remaining
+// ambiguity is the SAME Class-resolution gap Task 3/4 already documented.
+FC.golden('the REAL derived "Iron Ring" (not the synthetic stand-in) is genuinely, provably uncertain at both areaLevel 82 and 30, purely from its unresolved Class -- not simply hidden/shown by $tier->raresendgame as a naive reading suggests', (text) => {
   const { blocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([blocks]);
   const ironRing = items.find(i => i.name === 'Iron Ring');
@@ -810,10 +879,12 @@ FC.golden('the REAL derived "Iron Ring" (not the synthetic stand-in) is genuinel
   FC.assertEq(maps.visibility, 'uncertain', 'a genuine disagreement between the final hide-layer (:5149) and the unconditional catch-all Show (:5165) -- proven exhaustively, not a resource limit');
   FC.assertEq(maps.branchCapHit, false, 'no cap exists any more to hit');
   FC.assertTrue(maps.uncertainBecause.some(c => c.keyword === 'Class' && c.line === 5150), 'the Class condition of the :5149 final hide-layer is among the branching reasons');
+  FC.assertTrue(maps.uncertainBecause.every(c => c.keyword === 'Class' || c.keyword === 'HasExplicitMod'), 'AlwaysShow/UnidentifiedItemTier must no longer appear as branching reasons -- they are pinned by Context now');
 
   const lvl = FC.evaluate(blocks, ironRing, { ...FC.DEFAULT_CONTEXT, areaLevel: 30 });
-  FC.assertEq(lvl.visibility, 'uncertain', 'still uncertain while levelling, for a different genuine disagreement (UnidentifiedItemTier and Class both unresolved at :4602-4605) -- not a leftover of the areaLevel-82 case');
-  FC.assertTrue(lvl.uncertainBecause.some(c => c.keyword === 'UnidentifiedItemTier' && c.line === 4603), 'the genuinely-undecidable UnidentifiedItemTier condition at :4603 is among the branching reasons while levelling');
+  FC.assertEq(lvl.visibility, 'uncertain', 'still uncertain while levelling, purely from Class ambiguity now -- not a leftover of the areaLevel-82 case');
+  FC.assertTrue(lvl.uncertainBecause.some(c => c.keyword === 'Class'), 'a Class condition is among the branching reasons while levelling');
+  FC.assertTrue(lvl.uncertainBecause.every(c => c.keyword === 'Class' || c.keyword === 'HasExplicitMod'), 'UnidentifiedItemTier must no longer appear -- it is pinned by Context (default 0) and definitively fails `>= 4`');
 });
 
 // Confirms the Class+AreaLevel MECHANISM ITSELF directly against the real filter's own rule
@@ -858,6 +929,22 @@ FC.golden('the real L2251 Class+AreaLevel gate decides Iron Ring exactly as desi
 // unconditional-Show catch-all pair) that make this bucket genuinely, provably irreducible: no
 // external item database means the engine cannot resolve which of the two the item's real class
 // falls into.
+//
+// RE-MEASURED again after this task (design doc "5. Comparator", step 1 --
+// AlwaysShow/UnidentifiedItemTier/GemLevel/DropLevel/Width/Height/IsVaalUnique/
+// HasVaalUniqueMod moved from UNDECIDABLE into Context): the aggregate split
+// is, perhaps surprisingly, measured IDENTICAL again -- still show 388 / hide
+// 220 / uncertain 562. This is not a sign the fix did nothing (see the
+// re-pinned Iron Ring and unique-base tests elsewhere in this file, which DO
+// change): every one of the 562 classCandidates:null items' uncertainty is
+// already fully explained by Class/HasExplicitMod ambiguity alone (per the
+// paragraph above), so removing a DIFFERENT source of ambiguity from blocks
+// those items also pass through changes WHICH conditions are cited in
+// `uncertainBecause`, but not the final verdict. And of the 551
+// classCandidates-resolved items, none happens to have its resolved class
+// overlap one of the specific blocks gated by these eight conditions in a way
+// that flips a decided verdict (confirmed: `resolvedShow + resolvedHide` is
+// still exactly 551, still zero uncertain, in the golden test below this one).
 FC.golden('endgame show/hide/uncertain counts are pinned against the real filter (regression guard, re-measured after replacing the capped search with an exact linear DP)', (text) => {
   const { blocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([blocks]);
@@ -1002,17 +1089,37 @@ FC.test('a resolved classCandidates item (Divine-Orb shape) compares in a single
 // GOLDEN — THE ACCEPTANCE TEST. This is the most important test in the
 // project: compare the REAL filter against ITSELF. Every difference bucket
 // MUST be empty and `uncertain` MUST be zero. If it is not, the comparator
-// model is broken, full stop -- see the module comment in compare.js for the
-// (measured, not assumed) fix this required: comparing per-world OUTCOME
-// OBJECTS for byte-identical agreement (visibility + style + styleUncertain
-// all equal), rather than merely "neither side is 'uncertain'", is what lets
-// two independently-'uncertain'-but-IDENTICAL verdicts count as agreement.
+// model is broken, full stop.
+//
+// RE-GROUNDED (this task, design doc "5. Comparator", steps 2-3): the OLD
+// mechanism this comment used to describe -- treating two BYTE-IDENTICAL
+// 'uncertain' outcome objects as proof of agreement -- has been DELETED. It
+// was itself unsound (Bug 1, proven: two totally-opposite mirror-image
+// filters can independently land on identical-SHAPED 'uncertain' outcomes for
+// unrelated reasons and be mistaken for agreement -- see the regression test
+// below). The mechanism that now makes this test pass is the UNIFIED FIX:
+// every unknown (class, HasExplicitMod) is pushed into the shared per-item
+// WORLD and pinned there, so FC.evaluate is called only with worlds that are
+// fully decided for a non-pattern item (enforced: FC.compare THROWS if this
+// is ever violated -- see `engineBugError` in compare.js -- so this test
+// passing at all is itself live proof that zero worlds returned 'uncertain'
+// for a non-pattern item across the entire real 1170-item pool). The only
+// items where a world CAN still be 'uncertain' are the 6 real pattern-items
+// (BaseType-vs-pattern is genuinely undecidable in principle); for those,
+// comparing the filter to itself is handled by a provable identity (a===b,
+// literally the same evaluate() call reused for both sides when
+// `blocksA === blocksB`), not a heuristic about incidental byte-equality.
 FC.golden('ACCEPTANCE TEST: comparing the real filter against itself yields zero differences and zero uncertainty', (text) => {
   const { blocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([blocks, blocks]);
   FC.assertEq(items.length, 1170, 'derived item count unchanged');
 
   const t0 = Date.now();
+  // NOTE: FC.compare throws immediately if any world leaves a non-pattern
+  // item 'uncertain' (see compare.js's `engineBugError`) -- so simply
+  // reaching the assertions below without an exception IS the confirmation
+  // that zero worlds produced an 'uncertain' FC.evaluate() result for any of
+  // the 1170 items' non-pattern worlds.
   const r = FC.compare(blocks, blocks, items, FC.DEFAULT_CONTEXT);
   const elapsed = Date.now() - t0;
 
@@ -1023,9 +1130,11 @@ FC.golden('ACCEPTANCE TEST: comparing the real filter against itself yields zero
     'ZERO uncertain -- the model must never report a filter as disagreeing with itself, even for the 562 items whose OWN verdict is genuinely unknowable in isolation');
   FC.assertEq(r.buckets.bothShowSame.length + r.buckets.bothHide.length, 1170,
     'every item lands in agreement (bothShowSame + bothHide covers the whole pool)');
+  FC.assertEq(r.boundExceededItems, 0, 'the classes x 2^facts bound is never exceeded on the real filter -- nothing was silently sampled or reported uncertain via the bound');
 
   console.log('same-world self-comparison runtime (ms)', elapsed,
-    'worldClassCount', r.worldClassCount, 'worldsEvaluated (post-reduction)', r.worldsEvaluated);
+    'worldClassCount', r.worldClassCount, 'worldsEvaluated (post-reduction)', r.worldsEvaluated,
+    'hasExplicitModFactCount', r.hasExplicitModFactCount);
 });
 
 // GOLDEN: pin the exact bucket counts for the real filter vs itself, as a
@@ -1033,9 +1142,13 @@ FC.golden('ACCEPTANCE TEST: comparing the real filter against itself yields zero
 // per-item show/hide split from evaluate() alone (Task 4); the same-world
 // comparator's bothShowSame/bothHide split is different (944/226) because
 // many of the 562 items whose OWN verdict is unresolvable in isolation
-// nonetheless AGREE with themselves in every world (trivially -- see
-// compare.js) and are folded into bothShowSame/bothHide here, not left
-// 'uncertain'.
+// nonetheless get FULLY DECIDED once class (and, this task, HasExplicitMod)
+// are pinned per world, and land on the SAME decided answer for both sides
+// (trivially, since it's the same filter) -- folded into bothShowSame/
+// bothHide here, never left 'uncertain'. RE-VERIFIED unchanged after this
+// task's world-enumeration changes (Bug 2's class-pool fix, HasExplicitMod
+// fact pinning): still exactly 944/226, because self-comparing anything
+// against itself can never disagree, however many worlds are explored.
 FC.golden('same-world self-comparison bucket counts are pinned against the real filter (regression guard)', (text) => {
   const { blocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([blocks, blocks]);
@@ -1070,4 +1183,172 @@ FC.golden('the comparator detects a real, deliberately-introduced difference aga
   const r = FC.compare(blocks, modifiedBlocks, items, FC.DEFAULT_CONTEXT);
   FC.assertTrue(r.buckets.onlyMineShows.length > 0, 'flipping a real Show tier to Hide must surface as a real, detected difference');
   FC.assertEq(r.buckets.onlyTheirsShows.length, 0, 'the flip only removed visibility from the modified copy, never added any');
+});
+
+// --- BUG 1 REGRESSION (this task, CRITICAL false-negative): "both uncertain
+// with matching style => they agree" -- DELETED, pinned here so it can never
+// silently come back. ---
+//
+// A: Show if HasExplicitMod (undecidable in isolation), else falls through to
+// an unconditional catch-all Hide. B: the MIRROR IMAGE -- Hide if
+// HasExplicitMod, else an unconditional catch-all Show. A shows the item
+// EXACTLY when B hides it: total disagreement, for every possible truth of
+// the mod fact. Yet, before this task, both filters independently evaluated
+// to visibility:'uncertain' with IDENTICAL (all-null) styles -- the deleted
+// `classifyWorld` rule ("both sides uncertain + matching style => agree")
+// then bucketed this as `bothHide`, reporting the two mirror-image filters as
+// having NO difference. Verified directly against the actual pre-this-task
+// compare.js (commit 57b429f): it returns `bothHide` for this exact
+// construction. That is the worst failure this tool can produce.
+//
+// THE FIX makes HasExplicitMod a per-world PINNED fact (see
+// `FC.hasExplicitModKey` / evaluator.js): world 1 (fact true) -- A shows, B
+// hides (`onlyMineShows`); world 2 (fact false) -- A falls through to Hide, B
+// falls through to Show (`onlyTheirsShows`). The two worlds disagree about
+// WHICH KIND of difference exists, so the row is honestly `uncertain` --
+// which is exactly right (we cannot know, without mod data, which of the two
+// total-disagreement scenarios is real) -- but it is NEVER `bothHide` or
+// `bothShowSame`, because that would silently assert an agreement that does
+// not exist in either possible world.
+FC.test('BUG 1 REGRESSION: mirror-image Show-if-HasExplicitMod-else-Hide vs Hide-if-HasExplicitMod-else-Show must NOT bucket as agreement', () => {
+  const A = FC.parseFilter('Show\n\tHasExplicitMod >=1 "SomeMod"\nHide\n').blocks;
+  const B = FC.parseFilter('Hide\n\tHasExplicitMod >=1 "SomeMod"\nShow\n').blocks;
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+  const r = FC.compare(A, B, [item], EVAL_CTX);
+  FC.assertTrue(r.rows[0].bucket !== 'bothHide' && r.rows[0].bucket !== 'bothShowSame',
+    `two total-opposite mirror-image filters must never bucket as agreement -- got ${r.rows[0].bucket}`);
+  // Measured, pinned exactly (not just "not agreement"): both worlds are
+  // explored and genuinely disagree about which kind of difference exists
+  // (onlyMineShows in the fact-true world, onlyTheirsShows in the fact-false
+  // world), so the honest answer is 'uncertain' -- proven, not guessed.
+  FC.assertEq(r.rows[0].bucket, 'uncertain', 'both worlds are explored and disagree on the kind of difference -- honestly uncertain, never a false agreement');
+  FC.assertEq(r.buckets.bothHide.length, 0, 'never silently bucketed as agreement');
+  FC.assertEq(r.buckets.bothShowSame.length, 0, 'never silently bucketed as agreement, the other flavour either');
+});
+
+// --- "no uncertainty inside a fully-pinned world" invariant (this task, step
+// 2/3): directly exercising FC.evaluate, not just FC.compare, to prove the
+// mechanism the comparator's throw-on-violation safety net depends on. ---
+FC.test('a world with a pinned singleton class AND pinned HasExplicitMod facts is impossible to leave a non-pattern item uncertain', () => {
+  const { blocks } = FC.parseFilter('Show\n\tClass == "Rings" "Amulets"\n\tHasExplicitMod >=1 "Foo"\nHide\n');
+  const hemCond = blocks[0].conditions.find(c => c.keyword === 'HasExplicitMod');
+  const key = FC.hasExplicitModKey(hemCond);
+  const itemTrue  = { name: 'X', classCandidates: ['Rings'], isPattern: false, hasExplicitModFacts: { [key]: true } };
+  const itemFalse = { name: 'X', classCandidates: ['Rings'], isPattern: false, hasExplicitModFacts: { [key]: false } };
+  const oTrue = FC.evaluate(blocks, itemTrue, EVAL_CTX);
+  const oFalse = FC.evaluate(blocks, itemFalse, EVAL_CTX);
+  FC.assertTrue(oTrue.visibility !== 'uncertain', 'class pinned + HasExplicitMod pinned true -> fully decided');
+  FC.assertTrue(oFalse.visibility !== 'uncertain', 'class pinned + HasExplicitMod pinned false -> fully decided');
+  FC.assertEq(oTrue.visibility, 'show', 'HasExplicitMod pinned true -> the Show block decides outright');
+  FC.assertEq(oFalse.visibility, 'hide', 'HasExplicitMod pinned false -> the Show block fails to match, falls through to the catch-all Hide');
+});
+
+// --- BUG 2 REGRESSION (this task, CRITICAL false-negative): class worlds
+// harvested only from `Class ==` made a bare/substring Class condition dead
+// code for every item, always. Pinned here against the REAL filter. ---
+//
+// 0.5/POE2_0_0_5.filter:4113, `Class "Map Fragments" "Tablet"` (inside the
+// enabled Show block at :4112, `$type->fragments->generic $tier->restex`), is
+// the ONLY Class condition of either shape in the entire real filter that
+// ever names "Map Fragments" or "Tablet" -- no exact `Class ==` anywhere else
+// in the file mentions either string. Before this task, the world-class pool
+// was harvested only from exact `Class ==` conditions, so neither string was
+// EVER a candidate class the comparator would try -- this rule was
+// unconditionally dead code, for every item, in every world, always.
+FC.golden('BUG 2 REGRESSION: flipping the real L4113 "Class \\"Map Fragments\\" \\"Tablet\\"" rule Show->Hide in memory is now a DETECTED, non-zero difference (was zero)', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const modifiedText = text.replace(
+    'Show # $type->fragments->generic $tier->restex !utility_unknownitem',
+    'Hide # $type->fragments->generic $tier->restex !utility_unknownitem'
+  );
+  FC.assertTrue(modifiedText !== text, 'the replacement must actually have matched the real file');
+  const { blocks: modifiedBlocks } = FC.parseFilter(modifiedText);
+
+  // Direct, unambiguous proof the rule is live: a synthetic item pinned to a
+  // SINGLE concrete "Tablet" class (no ambiguity at all) shows the flip
+  // firing exactly as expected -- the original shows it (via :4112), the
+  // flipped copy hides it (same block, same reachability, Show -> Hide).
+  const tabletStandIn = { name: 'Some Tablet Stand-in', classCandidates: ['Tablet'], isPattern: false };
+  const direct = FC.compare(blocks, modifiedBlocks, [tabletStandIn], FC.DEFAULT_CONTEXT);
+  FC.assertEq(direct.rows[0].bucket, 'onlyMineShows', 'with class pinned to "Tablet", the original shows it and the flipped copy hides it -- the rule fires');
+
+  // PROVEN, against the REAL derived item set (this is the whole point): the
+  // real Tablet BaseTypes (Abyss Tablet, Ritual Tablet, ...) all have
+  // classCandidates: null (conflicting evidence -- see the item-set tests
+  // above), so the engine honestly cannot assert their real class is
+  // "Tablet" -- but "cannot assert" must not mean "cannot detect a change".
+  // Before this task's fix, comparing this exact flip against the original
+  // produced bucket counts BYTE-IDENTICAL to the self-comparison baseline
+  // (944/226/0 -- verified directly against the pre-this-task compare.js,
+  // commit 57b429f) -- i.e. literally ZERO detected difference, of any kind,
+  // anywhere. After the fix, the result is NOT identical to that baseline:
+  // 438 items become honestly 'uncertain' (the "Tablet"/"Map Fragments"
+  // worlds now genuinely disagree with every other world about whether this
+  // specific item is affected -- exactly the honest answer for an item whose
+  // real class the engine cannot pin down), a clear, non-zero, DETECTED
+  // signal that the rule is no longer dead code.
+  const { items } = FC.deriveItemSet([blocks, modifiedBlocks]);
+  const r = FC.compare(blocks, modifiedBlocks, items, FC.DEFAULT_CONTEXT);
+  const counts = {};
+  for (const k of Object.keys(r.buckets)) counts[k] = r.buckets[k].length;
+
+  const selfItems = FC.deriveItemSet([blocks, blocks]).items;
+  const selfBase = FC.compare(blocks, blocks, selfItems, FC.DEFAULT_CONTEXT);
+  const baseCounts = {};
+  for (const k of Object.keys(selfBase.buckets)) baseCounts[k] = selfBase.buckets[k].length;
+
+  FC.assertTrue(JSON.stringify(counts) !== JSON.stringify(baseCounts),
+    `the flip must be DETECTED -- bucket counts must differ from the unmodified self-comparison baseline. baseline=${JSON.stringify(baseCounts)} flip=${JSON.stringify(counts)}`);
+  FC.assertTrue(r.buckets.uncertain.length > 0, 'a non-zero number of classCandidates:null items now honestly reflect that this specific rule may or may not apply to them');
+  console.log('BUG 2 regression: real-filter L4113 flip bucket counts', counts, 'vs self-comparison baseline', baseCounts);
+});
+
+// GOLDEN: the comparator detects EXACTLY one deliberately-deleted Show block's
+// effect and nothing spurious. Deletes the entire real currency $tier->s
+// block (0.5/POE2_0_0_5.filter:3322-3331, a Show with an exact 24-name
+// BaseType list, no Continue) from a copy of the filter, entirely (not just
+// flipped) -- a stronger perturbation than the flip-based tests above.
+FC.golden('the comparator detects exactly one deleted Show block\'s effect on the real filter, and nothing spurious', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const target = blocks.find(b => b.enabled && b.tag && b.tag.type === 'currency' && b.tag.tier === 's');
+  FC.assertTrue(!!target, 'the real $type->currency $tier->s block must exist');
+  const targetIdx = blocks.indexOf(target);
+  const nextBlock = blocks[targetIdx + 1];
+  const targetBaseTypes = target.conditions.find(c => c.keyword === 'BaseType').values;
+  FC.assertEq(targetBaseTypes.length, 24, 'the deleted block names exactly 24 BaseTypes');
+
+  // Delete the block's lines (header through the line before the next
+  // block's header) from the RAW TEXT, in memory only -- never touching
+  // 0.5/POE2_0_0_5.filter itself.
+  const lines = text.split(/\r?\n/);
+  const modifiedLines = lines.slice(0, target.line - 1).concat(lines.slice(nextBlock.line - 1));
+  const modifiedText = modifiedLines.join('\r\n');
+  const { blocks: modifiedBlocks } = FC.parseFilter(modifiedText);
+  FC.assertEq(modifiedBlocks.length, blocks.length - 1, 'exactly one block removed');
+
+  const { items } = FC.deriveItemSet([blocks, modifiedBlocks]);
+  const r = FC.compare(blocks, modifiedBlocks, items, FC.DEFAULT_CONTEXT);
+
+  // Removing the block means those 24 items now fall through to a LATER,
+  // less-specific currency tier with different styling -- still shown by
+  // both (no BaseType-scoped rule stops showing currency outright), so the
+  // detected difference is styling, not visibility: bothShowDiffer, not
+  // onlyMineShows/onlyTheirsShows.
+  FC.assertEq(r.buckets.onlyMineShows.length, 0, 'nothing lost visibility outright');
+  FC.assertEq(r.buckets.onlyTheirsShows.length, 0, 'nothing gained visibility either');
+  FC.assertEq(r.buckets.bothShowDiffer.length, 24, 'exactly the 24 named BaseTypes now style-differ -- nothing more, nothing less');
+  const diffNames = r.buckets.bothShowDiffer.map(row => row.item.name).slice().sort();
+  FC.assertEq(diffNames, targetBaseTypes.slice().sort(), 'the affected items are EXACTLY the 24 named in the deleted block -- nothing spurious');
+
+  // The 6 real pattern-items (Legacy of, Uncut Spirit/Skill/Support Gem,
+  // Medium, Colossal) show up as 'uncertain' here purely because this
+  // comparison is NOT a literal self-comparison (blocksA !== blocksB, so the
+  // provable-identity shortcut does not apply) -- their own BaseType-vs-
+  // pattern ambiguity is a pre-existing, unrelated residual (design doc:
+  // genuinely undecidable in principle), present regardless of which block
+  // was deleted, not an artifact of THIS edit. Confirmed precisely, not
+  // assumed: every uncertain row is a pattern-item, and there are no more or
+  // fewer than expected.
+  FC.assertEq(r.buckets.uncertain.length, 6, 'exactly the 6 real pattern-items, no more, no fewer');
+  FC.assertTrue(r.buckets.uncertain.every(row => row.item.isPattern), 'every uncertain row is a pattern-item -- nothing spurious hiding among them');
 });

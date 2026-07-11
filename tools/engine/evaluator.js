@@ -2,8 +2,9 @@
 window.FC = window.FC || {};
 (function (FC) {
   // Genuinely undecidable from a base name plus the user-settable Context — no
-  // mod data, no identify-tier/gem/drop-level table, no physical dimensions, no
-  // base defence table. Never guess at these: they always resolve 'unknown'.
+  // mod data, no physical dimensions, no base defence table. Never guess at
+  // these: they always resolve 'unknown' UNLESS a caller pins a specific
+  // instance via the item (see HasExplicitMod below).
   //
   // IMPORTANT (design doc "3. Context", commit 4b5baf9): the boolean item-states
   // TwiceCorrupted, Mirrored, Identified, AnyEnchantment and WaystoneTier are
@@ -15,28 +16,52 @@ window.FC = window.FC || {};
   // unknowns — evaluated below from ctx.twiceCorrupted / ctx.mirrored /
   // ctx.identified / ctx.enchanted / ctx.waystoneTier.
   //
-  // AlwaysShow stays here. It is a FilterBlade-authored directive ("this block
-  // should always win"), not a queryable item property, and this engine has no
-  // verified model of what the live game client does with an unrecognized
-  // condition keyword. Per this project's own precedent (three prior class-
-  // resolution corrections, see docs/superpowers/specs/2026-07-11-filter-
-  // compare-design.md), a confident wrong answer is worse than an honest
-  // unknown, so it is left undecidable rather than guessed at. Consequence:
-  // the "$type->special->alwaysshow $tier->any" block (L1889) reports
-  // 'uncertain' for any item it would otherwise match, rather than 'show' —
-  // see task-4-report.md for the measured size of that effect.
-  const UNDECIDABLE = new Set(['HasExplicitMod','HasVaalUniqueMod','IsVaalUnique',
-    'UnidentifiedItemTier','GemLevel','DropLevel',
-    'Height','Width','BaseArmour','BaseEvasion','BaseEnergyShield','AlwaysShow']);
+  // AMENDED (design doc "5. Comparator", this task — the fix for the CRITICAL
+  // false-negative "Class 'Map Fragments' 'Tablet'  (L4113) is dead code for
+  // every item, always" bug): AlwaysShow, UnidentifiedItemTier, GemLevel,
+  // DropLevel, Width, Height, IsVaalUnique and HasVaalUniqueMod used to be
+  // here too. Leaving them undecidable was exactly the TwiceCorrupted failure
+  // mode again: `AlwaysShow True` (0.5/POE2_0_0_5.filter:1890) sits in a block
+  // gated only by Rarity + a 21-class equipment allowlist — as an unknown it
+  // poisoned EVERY equipment item. They are pinnable item states the user (or
+  // the comparator's world enumeration) can set, exactly like TwiceCorrupted —
+  // moved to Context below and given default values.
+  //
+  // After this amendment, the ONLY genuinely undecidable conditions left are:
+  //   - HasExplicitMod: a real per-item mod fact (no mod data exists to settle
+  //     it from a base name) — but NOT blanket-unknown any more either. A
+  //     caller that has independently pinned a specific instance's truth value
+  //     (compare.js's per-world HasExplicitMod fact enumeration, keyed by
+  //     `FC.hasExplicitModKey`) gets that pinned answer; only an UNPINNED
+  //     instance still resolves 'unknown'. This mirrors exactly how Class and
+  //     BaseType already consult `item.classCandidates` / `item.isPattern`
+  //     instead of being blanket-unknown.
+  //   - BaseType against a pattern-item (isPattern: true) — genuinely
+  //     undecidable in principle (a pattern is not a real, nameable base).
+  //   - BaseArmour, BaseEvasion, BaseEnergyShield — kept undecidable (no base
+  //     defence table exists), though they appear in zero enabled blocks in
+  //     the real filter today.
+  const UNDECIDABLE = new Set(['HasExplicitMod','BaseArmour','BaseEvasion','BaseEnergyShield']);
   FC.UNDECIDABLE = UNDECIDABLE;
 
-  // The full Context shape (design doc "3. Context") and its endgame-preset
-  // defaults. Exposed so callers (tests, and later the UI) share one source
-  // of truth instead of re-typing the default values.
+  // Canonical key identifying "the same fact about the item" for a
+  // HasExplicitMod condition instance — two occurrences of the identical
+  // condition text (same op, same values, in either filter) are ONE shared
+  // boolean fact, however many blocks ask the identical question. Exposed so
+  // compare.js (which builds the per-world fact assignments) and evaluator.js
+  // (which consults them) can never diverge on what "the same instance" means.
+  FC.hasExplicitModKey = (c) => c.op + '|' + c.values.join(',');
+
+  // The full Context shape (design doc "3. Context" + "5. Comparator") and its
+  // endgame-preset defaults. Exposed so callers (tests, and later the UI)
+  // share one source of truth instead of re-typing the default values.
   FC.DEFAULT_CONTEXT = {
     areaLevel: 80, itemLevel: 80, rarity: 'Rare', quality: 0, sockets: 0, stackSize: 1,
     corrupted: false, twiceCorrupted: false, mirrored: false, identified: true,
     enchanted: false, waystoneTier: 0,
+    // Moved out of UNDECIDABLE, this task (design doc "5. Comparator", step 1):
+    alwaysShow: false, unidentifiedItemTier: 0, gemLevel: 0, dropLevel: 0,
+    width: 1, height: 1, isVaalUnique: false, hasVaalUniqueMod: false,
   };
 
   const cmp = (a, op, b) => {
@@ -60,6 +85,20 @@ window.FC = window.FC || {};
 
   // Returns true | false | 'unknown'
   function matchCondition(c, item, ctx) {
+    // HasExplicitMod: blanket-unknown UNLESS the caller has independently
+    // pinned THIS specific instance's truth value on the item (see
+    // FC.hasExplicitModKey above). This is what lets compare.js's per-world
+    // fact enumeration (design doc "5. Comparator") make a HasExplicitMod
+    // condition fully decided inside an enumerated world, exactly like Class
+    // is decided by `item.classCandidates` and BaseType by `item.isPattern` —
+    // an ordinary caller that never sets `item.hasExplicitModFacts` sees no
+    // change in behaviour at all (still unconditionally 'unknown').
+    if (c.keyword === 'HasExplicitMod' && item.hasExplicitModFacts) {
+      const key = FC.hasExplicitModKey(c);
+      if (Object.prototype.hasOwnProperty.call(item.hasExplicitModFacts, key)) {
+        return !!item.hasExplicitModFacts[key];
+      }
+    }
     if (UNDECIDABLE.has(c.keyword)) return 'unknown';
 
     switch (c.keyword) {
@@ -102,6 +141,16 @@ window.FC = window.FC || {};
       case 'Mirrored':       return boolMatch(ctx.mirrored,   c);
       case 'Identified':     return boolMatch(ctx.identified, c);
       case 'AnyEnchantment': return boolMatch(ctx.enchanted,  c);
+      // Moved out of UNDECIDABLE this task (design doc "5. Comparator", step
+      // 1) — pinnable item states, exactly like Mirrored/Identified above.
+      case 'AlwaysShow':       return boolMatch(ctx.alwaysShow,      c);
+      case 'IsVaalUnique':     return boolMatch(ctx.isVaalUnique,    c);
+      case 'HasVaalUniqueMod': return boolMatch(ctx.hasVaalUniqueMod,c);
+      case 'UnidentifiedItemTier': return cmp(ctx.unidentifiedItemTier, c.op, Number(c.values[0]));
+      case 'GemLevel':   return cmp(ctx.gemLevel,  c.op, Number(c.values[0]));
+      case 'DropLevel':  return cmp(ctx.dropLevel, c.op, Number(c.values[0]));
+      case 'Width':      return cmp(ctx.width,     c.op, Number(c.values[0]));
+      case 'Height':     return cmp(ctx.height,    c.op, Number(c.values[0]));
       case 'AreaLevel':  return cmp(ctx.areaLevel, c.op, Number(c.values[0]));
       case 'ItemLevel':  return cmp(ctx.itemLevel, c.op, Number(c.values[0]));
       case 'Quality':    return cmp(ctx.quality,   c.op, Number(c.values[0]));
@@ -115,6 +164,12 @@ window.FC = window.FC || {};
       default: return 'unknown';
     }
   }
+
+  // Exposed for compare.js's per-world HasExplicitMod-reachability check
+  // (design doc "5. Comparator", this task): determining whether a block
+  // COULD still fire for a candidate world re-uses this exact function, so
+  // reachability can never diverge from what FC.evaluate itself would decide.
+  FC.matchCondition = matchCondition;
 
   function applyActions(style, actions) {
     for (const a of actions) {
