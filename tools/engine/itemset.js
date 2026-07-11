@@ -12,10 +12,37 @@ window.FC = window.FC || {};
   // "Omen of Chance" AND "Omen Sceptre" (a weapon) because the trailing space
   // only requires a following word, not a matching item category — this is
   // real game behaviour, not corrected here.
+  //
+  // Class resolution — CANDIDATE SETS, not a single resolved class.
+  // (See docs/superpowers/specs/2026-07-11-filter-compare-design.md, commit
+  // 47b32c5, for the measured rationale: resolving only single-class blocks
+  // gives 269/1170 (23%) and leaves Divine Orb / Chaos Orb / Exalted Orb /
+  // Mirror of Kalandra unresolved, because NeverSink pins
+  // `Class == "Incubators" "Stackable Currency"` alongside the BaseType list.
+  // Cross-block intersection was measured too and is WORSE (264, zero new)
+  // and unsound: a block's BaseType list may name items whose class is NOT
+  // in that block's Class list — the block simply does not fire for them.)
+  //
+  // Each concrete item takes the class set of the MOST SPECIFIC (smallest)
+  // Class condition among the enabled blocks that name it via an exact
+  // `BaseType ==`. This strictly generalises the old single-value rule (a
+  // size-1 set is just the specific case) and preserves its accuracy: e.g.
+  // `Emerald` still resolves to `['Jewels']` from its dedicated block instead
+  // of being polluted by a 10-class catch-all list that also happens to name
+  // it, because the dedicated block's set is smaller.
+  //
+  // Ties (two blocks with equally-small, differing sets) keep the FIRST
+  // encountered set — encounter order is `blockLists` order, then each
+  // filter's own document order. Never merged, never intersected.
   FC.deriveItemSet = function (blockLists) {
     const exact = new Set();          // concrete base names, pooled across all filters
     const patterns = new Set();       // bare (substring) BaseType values, raw (spaces intact)
-    const classMap = {};              // base name -> class, seeded only from exact BaseType==+Class pins
+
+    // name -> class set (string[]), seeded only from blocks that pin an exact
+    // BaseType== alongside a Class condition. Only ever replaced by a STRICTLY
+    // smaller set, so ties keep whichever arrived first. This is a debugging
+    // aid, not consumed by any other module.
+    const classCandidatesByName = {};
 
     for (const blocks of blockLists) {
       for (const b of blocks) {
@@ -26,7 +53,12 @@ window.FC = window.FC || {};
           if (c.op === '==') {
             for (const v of c.values) {
               exact.add(v);
-              if (cls && cls.values.length === 1 && !classMap[v]) classMap[v] = cls.values[0];
+              if (cls) {
+                const existing = classCandidatesByName[v];
+                if (!existing || cls.values.length < existing.length) {
+                  classCandidatesByName[v] = cls.values;
+                }
+              }
             }
           } else {
             for (const v of c.values) patterns.add(v);   // raw values: keeps trailing spaces
@@ -36,21 +68,32 @@ window.FC = window.FC || {};
     }
 
     const items = [...exact].map(name => ({
-      name, class: classMap[name] || null, isPattern: false,
+      name,
+      classCandidates: classCandidatesByName[name] ? classCandidatesByName[name].slice() : null,
+      isPattern: false,
     }));
 
     let patternsUnexpanded = 0;
     for (const p of patterns) {
       const hit = [...exact].some(n => n.includes(p));   // substring, raw, uncorrected
-      if (!hit) { items.push({ name: p, class: null, isPattern: true }); patternsUnexpanded++; }
+      if (!hit) {
+        items.push({ name: p, classCandidates: null, isPattern: true });
+        patternsUnexpanded++;
+      }
     }
+
+    const singleCandidate = items.filter(i => i.classCandidates && i.classCandidates.length === 1).length;
+    const multiCandidate  = items.filter(i => i.classCandidates && i.classCandidates.length > 1).length;
+    const noCandidate     = items.filter(i => !i.classCandidates).length;
 
     return {
       items,
-      classMap,
+      classCandidatesByName,   // debugging aid only — name -> class set for names that have one
       coverage: {
         total: items.length,
-        withClass: items.filter(i => i.class).length,
+        singleCandidate,
+        multiCandidate,
+        noCandidate,
         patterns: patterns.size,
         patternsUnexpanded,
       },

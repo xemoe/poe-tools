@@ -141,11 +141,46 @@ FC.test('a pattern expanding to nothing survives as a pattern-item', () => {
   FC.assertEq(r.coverage.patternsUnexpanded, 1, 'counted as unexpanded');
 });
 
-FC.test('class map is seeded from blocks pinning BaseType== and Class together', () => {
+FC.test('classCandidates is seeded from blocks pinning BaseType== and Class together', () => {
   const { blocks } = FC.parseFilter('Show\n\tClass == "Currency"\n\tBaseType == "Divine Orb"\n');
   const r = FC.deriveItemSet([blocks]);
-  FC.assertEq(r.items[0].class, 'Currency', 'resolved class');
-  FC.assertEq(r.coverage.withClass, 1, 'coverage');
+  FC.assertEq(r.items[0].classCandidates, ['Currency'], 'resolved single-value candidate set');
+  FC.assertEq(r.coverage.singleCandidate, 1, 'coverage');
+});
+
+FC.test('a Class condition with multiple values yields a multi-value candidate set', () => {
+  // Reproduces NeverSink's currency pin: Class == "Incubators" "Stackable Currency".
+  const { blocks } = FC.parseFilter(
+    'Show\n\tClass == "Incubators" "Stackable Currency"\n\tBaseType == "Mirror of Kalandra"\n'
+  );
+  const r = FC.deriveItemSet([blocks]);
+  FC.assertEq(r.items[0].classCandidates.slice().sort(), ['Incubators', 'Stackable Currency'], 'candidate set');
+  FC.assertEq(r.coverage.multiCandidate, 1, 'coverage');
+});
+
+FC.test('smallest Class set wins across blocks, regardless of encounter order', () => {
+  const catchAll  = 'Show\n\tClass == "A" "B" "C" "D" "E" "F" "G" "H" "I" "J"\n\tBaseType == "Emerald"\n';
+  const dedicated = 'Show\n\tClass == "Jewels"\n\tBaseType == "Emerald"\n';
+
+  const r1 = FC.deriveItemSet([FC.parseFilter(catchAll).blocks, FC.parseFilter(dedicated).blocks]);
+  FC.assertEq(r1.items[0].classCandidates, ['Jewels'], 'catch-all encountered first, dedicated second');
+
+  const r2 = FC.deriveItemSet([FC.parseFilter(dedicated).blocks, FC.parseFilter(catchAll).blocks]);
+  FC.assertEq(r2.items[0].classCandidates, ['Jewels'], 'dedicated encountered first, catch-all second');
+});
+
+FC.test('ties on candidate-set size keep the first encountered set (deterministic, not merged)', () => {
+  const first  = 'Show\n\tClass == "Foo"\n\tBaseType == "Widget"\n';
+  const second = 'Show\n\tClass == "Bar"\n\tBaseType == "Widget"\n';
+  const r = FC.deriveItemSet([FC.parseFilter(first).blocks, FC.parseFilter(second).blocks]);
+  FC.assertEq(r.items[0].classCandidates, ['Foo'], 'first-encountered set wins the tie, not a merge');
+});
+
+FC.test('an item named in no Class-bearing block gets classCandidates null', () => {
+  const { blocks } = FC.parseFilter('Show\n\tBaseType == "Plain Item"\n');
+  const r = FC.deriveItemSet([blocks]);
+  FC.assertEq(r.items[0].classCandidates, null, 'no candidates');
+  FC.assertEq(r.coverage.noCandidate, 1, 'coverage');
 });
 
 FC.golden('BaseType "Omen " matches the weapon too (game behaviour, not a bug)', (text) => {
@@ -157,9 +192,47 @@ FC.golden('BaseType "Omen " matches the weapon too (game behaviour, not a bug)',
   FC.assertTrue(names.includes('Liquid Verisium'), '"Liquid Verisium" must be in the item set');
 });
 
-FC.golden('class map resolves a useful share of items', (text) => {
+FC.golden('classCandidates resolves a useful share of items', (text) => {
   const { blocks } = FC.parseFilter(text);
   const { coverage } = FC.deriveItemSet([blocks]);
-  FC.assertTrue(coverage.withClass > 0, 'some classes resolved');
+  FC.assertTrue(coverage.singleCandidate + coverage.multiCandidate > 0, 'some candidates resolved');
   console.log('item-set coverage', coverage);   // surfaced in the UI too
+});
+
+FC.golden('coverage numbers are pinned against the real filter (regression guard)', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { coverage } = FC.deriveItemSet([blocks]);
+  FC.assertEq(coverage, {
+    total: 1170,
+    singleCandidate: 269,
+    multiCandidate: 388,
+    noCandidate: 513,
+    patterns: 20,
+    patternsUnexpanded: 6,
+  }, 'coverage');
+});
+
+FC.golden(
+  'Divine Orb, Chaos Orb, Exalted Orb and Mirror of Kalandra resolve to the currency candidate set',
+  (text) => {
+    const { blocks } = FC.parseFilter(text);
+    const { items } = FC.deriveItemSet([blocks]);
+    const byName = {};
+    for (const i of items) byName[i.name] = i;
+    const expected = ['Incubators', 'Stackable Currency'];
+    for (const name of ['Divine Orb', 'Chaos Orb', 'Exalted Orb', 'Mirror of Kalandra']) {
+      const item = byName[name];
+      FC.assertTrue(!!item, `${name} must be in the item set`);
+      FC.assertTrue(!!item.classCandidates, `${name} must have non-null classCandidates`);
+      FC.assertEq(item.classCandidates.slice().sort(), expected, `${name} candidate set`);
+    }
+  }
+);
+
+FC.golden('Emerald resolves to the single Jewels class, not the 10-class catch-all list', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks]);
+  const emerald = items.find(i => i.name === 'Emerald');
+  FC.assertTrue(!!emerald, 'Emerald must be in the item set');
+  FC.assertEq(emerald.classCandidates, ['Jewels'], 'Emerald candidate set');
 });
