@@ -39,7 +39,9 @@ Block     { kind:'Show'|'Hide', enabled:boolean, tag:{type,tier,style}|null,
             conditions:Condition[], actions:Action[], line:number, raw:string }
 Condition { keyword:string, op:string|null, values:string[], line:number, raw:string }
 Action    { keyword:string, args:string[], line:number, raw:string }
-Item      { name:string, class:string|null, isPattern:boolean }
+Item      { name:string, classCandidates:string[]|null, isPattern:boolean }
+          // classCandidates = the SMALLEST Class set among blocks naming this item exactly.
+          // null = no block gives any class info. NOT a single resolved class — see below.
 Context   { areaLevel, itemLevel, rarity, quality, sockets, stackSize, corrupted }
 Style     { textColor, borderColor, bgColor, fontSize, minimapIcon, beam,
             sound, builtinSound, disableDropSound }
@@ -574,10 +576,18 @@ window.FC = window.FC || {};
           : c.values.some(v => item.name.includes(v)); // SUBSTRING — raw, uncorrected
       }
       case 'Class': {
-        if (!item.class) return 'unknown';           // never assume
-        return c.op === '=='
-          ? c.values.includes(item.class)
-          : c.values.some(v => item.class.includes(v));
+        // Tri-state over the candidate SET. Never collapse to one assumed class.
+        // Divine Orb's candidates are {Incubators, Stackable Currency}; the currency block's
+        // Class == "Incubators" "Stackable Currency" accepts both -> decides true, no guess.
+        const cands = item.classCandidates;
+        if (!cands || cands.length === 0) return 'unknown';   // no info at all
+        const hit = cand => c.op === '=='
+          ? c.values.includes(cand)                  // exact
+          : c.values.some(v => cand.includes(v));    // substring, raw
+        const matches = cands.filter(hit).length;
+        if (matches === cands.length) return true;   // every candidate satisfies it
+        if (matches === 0)            return false;  // none do
+        return 'unknown';                            // genuinely ambiguous
       }
       case 'Rarity':
         // Always a bare space-separated set in NeverSink; support the operator form too.
@@ -658,20 +668,36 @@ window.FC = window.FC || {};
 
 - [ ] **Step 5: Add golden tests for the real hide layers**
 
+The real rule (verified, L2251):
+
+```
+Hide # $type->hidelayer $tier->raresendgame
+	Rarity Rare
+	Class == "Amulets" "Belts" ... "Rings" ... "Wands"
+	AreaLevel >= 65
+```
+
+The assertion must pin the *deciding rule*, not merely observe that something changed. An assertion of the form `a !== b || a === 'uncertain'` passes when the evaluator is completely broken and returns `uncertain` for everything — it must not be used.
+
 ```js
-FC.golden('L2251 hides Rare gear at AreaLevel >= 65, not while levelling', (text) => {
+FC.golden('the endgame hide layer catches Rare gear only at AreaLevel >= 65', (text) => {
   const { blocks } = FC.parseFilter(text);
-  const { items } = FC.deriveItemSet([blocks]);
-  const ring = items.find(i => i.class === 'Rings') || items.find(i => i.name === 'Iron Ring');
-  FC.assertTrue(!!ring, 'found a ring in the derived set');
+  const item = { name: 'Iron Ring', class: 'Rings', isPattern: false };
   const base = { areaLevel: 82, itemLevel: 80, rarity: 'Rare', quality: 0,
                  sockets: 0, stackSize: 1, corrupted: false };
-  const maps = FC.evaluate(blocks, ring, base);
-  const lvl  = FC.evaluate(blocks, ring, { ...base, areaLevel: 30 });
-  FC.assertTrue(maps.visibility !== lvl.visibility || maps.visibility === 'uncertain',
-    'area level must change the outcome (or be honestly uncertain)');
+
+  const maps = FC.evaluate(blocks, item, base);
+  FC.assertEq(maps.visibility, 'hide', 'a Rare ring is hidden in maps');
+  FC.assertTrue(!!maps.decidedBy && !!maps.decidedBy.tag, 'a tagged block decided it');
+  FC.assertEq(maps.decidedBy.tag.tier, 'raresendgame', 'decided by the endgame rare hide layer');
+
+  const lvl = FC.evaluate(blocks, item, { ...base, areaLevel: 30 });
+  FC.assertTrue(!lvl.decidedBy || !lvl.decidedBy.tag || lvl.decidedBy.tag.tier !== 'raresendgame',
+    'the endgame layer must NOT decide it while levelling');
 });
 ```
+
+This fails loudly if the evaluator ignores `AreaLevel`, guesses at `Class`, or returns `uncertain` — which the previous version did not.
 
 - [ ] **Step 6: Drop the filter — verify**
 
