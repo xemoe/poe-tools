@@ -513,7 +513,7 @@ FC.test('HasExplicitMod is still uncertain -- the genuinely undecidable set must
 // the engine gave up at the first ambiguity, but because it looked all the
 // way through and found two live, disagreeing possibilities.
 //
-// Measured motivation (see evaluator.js's BRANCH_CAP comment and the report):
+// Measured motivation (see evaluator.js's module comment and the report):
 // under the OLD single-path evaluator, a single early rule with no BaseType
 // at all (0.5/POE2_0_0_5.filter:282, `Class == "Instance Local Items" "Quest
 // Items"`) trapped 560 of 1170 items -- including effectively every named
@@ -560,18 +560,42 @@ FC.test('two-world: worlds agree on visibility but the might-match block changes
   FC.assertTrue(o.styleUncertain, 'World A applied SetFontSize 45 on the way, World B skipped straight past it -- the two worlds style it differently even though they agree on show/hide');
 });
 
-FC.test('two-world: exceeding the branch cap yields uncertain with branchCapHit, not a silently truncated guess', () => {
-  // Synthetic: a long chain of ambiguous Continue blocks, each with an
-  // undecidable HasExplicitMod condition, so the search keeps branching
-  // (memoized, so this is cheap) well past BRANCH_CAP (16) distinct fork
-  // points before it could ever reach a real decision.
+// OBSOLETE TEST REMOVED (this task): 'two-world: exceeding the branch cap
+// yields uncertain with branchCapHit, not a silently truncated guess'. It
+// built a chain of 20 ambiguous Continue blocks and asserted the OLD capped
+// search's own resource limit kicked in (branchCapHit: true, visibility
+// forced to 'uncertain' once forkCount exceeded BRANCH_CAP). That behaviour
+// no longer exists to test: there is no search left to cap. The replacement
+// below reuses the identical construction (extended past 30 blocks, per this
+// task's instructions) and pins what the EXACT linear DP actually proves
+// about it -- which is the opposite of what the old cap reported.
+FC.test('DP: a long chain of 30+ unknown Continue blocks that all lead to the same visibility is DECIDED, not uncertain -- this is exactly the case the old branch-cap search wrongly reported as uncertain', () => {
+  // Every one of these 35 blocks carries an undecidable HasExplicitMod
+  // condition (ambiguous) AND a Continue action. Because of Continue, BOTH
+  // possible worlds at each block -- "it matches" and "it doesn't" -- resume
+  // at the exact same next block; the ambiguity can only ever affect STYLE,
+  // never which block ultimately decides visibility. So V(i) = V(i+1) for
+  // every single one of these 35 indices, and the whole chain collapses for
+  // free, however long it is -- no explosion, because there is no search: a
+  // block's own reachable-visibility set is looked up once, not re-explored
+  // per incoming path.
+  //
+  // The OLD capped two-world search did NOT see this: it incremented
+  // forkCount for every block with an unknown condition, with no regard for
+  // whether the two branches were actually vacuous (converged to the same
+  // continuation). A chain of just 20 such blocks alone exceeded its
+  // BRANCH_CAP of 16 and returned 'uncertain' + branchCapHit: true -- a
+  // reported resource limit standing in for what was, provably, always a
+  // decided answer. That is precisely the "search artifact reported as an
+  // answer" this task exists to eliminate.
   let text = '';
-  for (let i = 0; i < 20; i++) text += 'Show\n\tBaseType == "X"\n\tHasExplicitMod >=1 "a"\n\tContinue\n';
+  for (let i = 0; i < 35; i++) text += 'Show\n\tBaseType == "X"\n\tHasExplicitMod >=1 "a"\n\tContinue\n';
   const { blocks } = FC.parseFilter(text);
   const item = { name: 'X', classCandidates: null, isPattern: false };
   const o = FC.evaluate(blocks, item, EVAL_CTX);
-  FC.assertEq(o.visibility, 'uncertain', 'branch cap exceeded -- report uncertain, never a guessed answer');
-  FC.assertTrue(o.branchCapHit, 'branchCapHit must be set so the caller knows this was a resource limit, not a genuine full-exploration verdict');
+  FC.assertEq(o.visibility, 'hide', 'no block ever decides (all 35 carry Continue) -- falls through to the end-of-file default, DECIDED, not uncertain');
+  FC.assertEq(o.branchCapHit, false, 'there is no cap left to hit -- the flag always reads false now');
+  FC.assertTrue(o.styleUncertain, 'style is still genuinely unpinned: any of the 35 blocks might or might not have applied its actions on the way -- a separate concern from the (decided) visibility');
 });
 
 FC.test('two-world: HasExplicitMod ambiguity that leads to a real disagreement is still uncertain, never guessed', () => {
@@ -584,9 +608,16 @@ FC.test('two-world: HasExplicitMod ambiguity that leads to a real disagreement i
   FC.assertEq(o.uncertainBecause[0].keyword, 'HasExplicitMod', 'reason recorded');
 });
 
-FC.test('FC.BRANCH_CAP is exposed and is exactly 16, per the design doc', () => {
-  FC.assertEq(FC.BRANCH_CAP, 16, 'the design doc specifies a cap of 16 unknown branch points explored per item');
-});
+// OBSOLETE TEST REMOVED (this task): 'FC.BRANCH_CAP is exposed and is exactly
+// 16, per the design doc'. FC.BRANCH_CAP no longer exists -- there is no
+// search left to bound, so there is nothing for a constant to cap. See
+// task-4-report.md for the measurement showing the cap's removal changes
+// nothing about the real filter's show/hide/uncertain split (it was already
+// exact for every item that reached it); what changes is that the tool no
+// longer has an artificial ceiling that COULD have mattered on a
+// pathological filter, and no longer reports a resource-limit flag that was
+// occasionally standing in for a real answer (see the replacement test
+// above).
 
 // --- MEASURED, end-to-end against the real filter (post-two-world-fix, design doc commit 9bf2607) ---
 //
@@ -733,6 +764,58 @@ FC.golden('a generic Rare Iron Ring stand-in end-to-end: genuinely uncertain (tw
   FC.assertEq(lvl.styleUncertain, true, 'both worlds show it, but style still differs between them (the AlwaysShow block\'s own styling vs falling through with none) -- decided visibility, undetermined style');
 });
 
+// The REAL derived "Iron Ring" item (as opposed to the hand-built classCandidates:['Rings']
+// stand-in used in every test above and in every prior iteration of this task) -- measured, not
+// assumed. This task's own brief states a ground truth ("Rare Iron Ring at areaLevel 82 is HIDDEN
+// by $tier->raresendgame; at areaLevel 30 it is not"); measured directly against the real filter,
+// this does NOT hold, for the same reason the equivalent claim never held in every prior report in
+// this file's history: no BaseType-dedicated tier exists for a plain "Iron Ring", so the walk
+// reaches the filter's own GENERIC equipment layers first, and the real Iron Ring's classCandidates
+// is null (co-occurs only in conflicting/disjoint Class sets in the real filter -- the identical
+// shape as 'Unset Ring'/'Tawhoan Tower Shield', see itemset.js) -- Class itself is unresolved for
+// this item, not merely absent from one particular block.
+//
+// Named precisely (0.5/POE2_0_0_5.filter, verified by direct trace, not guessed):
+//   AreaLevel 82 -- genuine disagreement between
+//     HIDE: :5149  $type->hidelayer $tier->final     -- Class over a 25-class allowlist that
+//                                                        DOES include "Rings", but Iron Ring's
+//                                                        classCandidates is null -> ambiguous.
+//     SHOW: :5165  $type->anyremaining $tier->restex  -- the filter's own unconditional final
+//                                                        catch-all ("previously unknown item"),
+//                                                        reached only if :5149 does not match.
+//   AreaLevel 30 -- a DIFFERENT genuine disagreement (the endgame layer is out of play at this
+//   level, same as the synthetic stand-in above) between
+//     SHOW: :4602  $type->leveling->rare->universal $tier->highertier4 -- gated by BOTH
+//                                                        UnidentifiedItemTier >= 4 (genuinely
+//                                                        undecidable) AND the same unresolved
+//                                                        Class check.
+//     HIDE: :5149  the same final hide-layer as above (canonical-world decidedBy is :4820, a
+//                                                        DIFFERENT, definite leveling-rare-hide
+//                                                        block, since AreaLevel/Rarity are known
+//                                                        context there -- but :5149 remains live
+//                                                        in the world where :4602 does not match).
+// This is not a DP bug -- the DP proves both worlds are genuinely reachable at both area levels,
+// exactly as it does for the classCandidates:null bucket generally. It IS a correction to this
+// task's stated expectation, which (like the original task-4 brief's Iron Ring claim) turns out
+// not to hold once measured against the real filter's actual structure and this item's actual,
+// unresolved class evidence.
+FC.golden('the REAL derived "Iron Ring" (not the synthetic stand-in) is genuinely, provably uncertain at both areaLevel 82 and 30 -- not simply hidden/shown by $tier->raresendgame as a naive reading suggests', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks]);
+  const ironRing = items.find(i => i.name === 'Iron Ring');
+  FC.assertTrue(!!ironRing, 'a real "Iron Ring" BaseType must exist in the derived item set');
+  FC.assertEq(ironRing.classCandidates, null, 'no block in the real filter resolves a class for it -- same conflicting-evidence shape as Unset Ring / Tawhoan Tower Shield');
+
+  const maps = FC.evaluate(blocks, ironRing, { ...FC.DEFAULT_CONTEXT, areaLevel: 82 });
+  FC.assertEq(maps.visibility, 'uncertain', 'a genuine disagreement between the final hide-layer (:5149) and the unconditional catch-all Show (:5165) -- proven exhaustively, not a resource limit');
+  FC.assertEq(maps.branchCapHit, false, 'no cap exists any more to hit');
+  FC.assertTrue(maps.uncertainBecause.some(c => c.keyword === 'Class' && c.line === 5150), 'the Class condition of the :5149 final hide-layer is among the branching reasons');
+
+  const lvl = FC.evaluate(blocks, ironRing, { ...FC.DEFAULT_CONTEXT, areaLevel: 30 });
+  FC.assertEq(lvl.visibility, 'uncertain', 'still uncertain while levelling, for a different genuine disagreement (UnidentifiedItemTier and Class both unresolved at :4602-4605) -- not a leftover of the areaLevel-82 case');
+  FC.assertTrue(lvl.uncertainBecause.some(c => c.keyword === 'UnidentifiedItemTier' && c.line === 4603), 'the genuinely-undecidable UnidentifiedItemTier condition at :4603 is among the branching reasons while levelling');
+});
+
 // Confirms the Class+AreaLevel MECHANISM ITSELF directly against the real filter's own rule
 // text, sliced to isolate it from every earlier section (L630, L1165, L1178, L1889 included)
 // -- the only way to demonstrate it decides Iron Ring at all, since (as measured above) it is
@@ -754,21 +837,28 @@ FC.golden('the real L2251 Class+AreaLevel gate decides Iron Ring exactly as desi
     'the endgame layer must NOT decide it while levelling');
 });
 
-// Regression guard for the headline "is this tool useful or drowning in non-answers" measure,
-// RE-MEASURED after the two-world fix. Before (single-path evaluator): show 384 / hide 220 /
-// uncertain 566. After (two-world): show 388 / hide 220 / uncertain 562 -- every one of the 551
-// items with ANY class evidence (singleCandidate + multiCandidate) now decides with ZERO
-// uncertain among them (verified separately); the remaining 562 uncertain are exclusively among
-// the 619 classCandidates:null items, and are honest, irreducible disagreements -- NOT a residual
-// single poison rule. 466 of the 562 hit the 16-branch cap (branchCapHit: true) because a
-// classCandidates:null item is ambiguous at essentially every Class-gated block in the file (~24
-// of them are reachable, confirmed by direct measurement) -- more than the cap allows to explore
-// honestly, so the tool correctly declines to guess rather than pretend a truncated search is a
-// full answer. The other 96 resolve within the cap to a genuine, confirmed disagreement (see the
-// unique-base measurement above for the clearest example of this: a real unique base whose own
-// tier Hides it disagrees with the early quest-exception rule that might show it). See the
-// report for the full breakdown.
-FC.golden('endgame show/hide/uncertain counts are pinned against the real filter (regression guard, re-measured after the two-world fix)', (text) => {
+// Regression guard for the headline "is this tool useful or drowning in non-answers" measure.
+// Before this task (capped two-world SEARCH): show 388 / hide 220 / uncertain 562, of which 466
+// were reported 'uncertain' only because forkCount exceeded the 16-branch cap (branchCapHit:
+// true) -- a resource limit standing in for an answer, not a proof. After this task (EXACT
+// linear-time DP, no search, no cap): the split is measured IDENTICAL -- show 388 / hide 220 /
+// uncertain 562 -- but every one of those 562 is now a PROVEN exhaustive disagreement (V(0) has
+// both 'show' and 'hide' reachable, verified over every block, not just the first 16 ambiguous
+// ones). Verified directly, item by item, that visibility never differs between the old capped
+// search and the new DP for any of the 1170 items (see task-4-report.md); the cap was never
+// actually distorting THIS filter's aggregate answer, but it was reporting 466 real, honest
+// verdicts as an unverified guess ("the search gave up") when they were, in fact, always the
+// exact, fully-explored truth. That distinction -- measured coincidence vs. proof -- is the
+// entire point of this task.
+//
+// Every one of the 551 items with ANY class evidence (singleCandidate + multiCandidate) decides
+// with ZERO uncertain among them (verified separately, below). The remaining 562 uncertain are
+// exclusively among the 619 classCandidates:null items -- see task-4-report.md for the named
+// competing blocks (0.5/POE2_0_0_5.filter:5149 vs :5165, the filter's own final Hide-then-
+// unconditional-Show catch-all pair) that make this bucket genuinely, provably irreducible: no
+// external item database means the engine cannot resolve which of the two the item's real class
+// falls into.
+FC.golden('endgame show/hide/uncertain counts are pinned against the real filter (regression guard, re-measured after replacing the capped search with an exact linear DP)', (text) => {
   const { blocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([blocks]);
   let show = 0, hide = 0, uncertain = 0, branchCapHit = 0, styleUncertain = 0;
@@ -779,8 +869,8 @@ FC.golden('endgame show/hide/uncertain counts are pinned against the real filter
     if (o.styleUncertain) styleUncertain++;
   }
   FC.assertEq(items.length, 1170, 'total derived items');
-  FC.assertEq({ show, hide, uncertain }, { show: 388, hide: 220, uncertain: 562 }, 'endgame (Rarity Rare) visibility counts');
-  FC.assertEq(branchCapHit, 466, 'items whose search exceeded the 16-branch cap -- reported honestly, not silently truncated');
+  FC.assertEq({ show, hide, uncertain }, { show: 388, hide: 220, uncertain: 562 }, 'endgame (Rarity Rare) visibility counts -- identical to the capped search, now PROVEN rather than measured-under-a-limit');
+  FC.assertEq(branchCapHit, 0, 'ZERO items report a branch cap -- there is no search left to truncate, so the flag is always false');
   console.log('endgame visibility counts', { total: items.length, show, hide, uncertain, branchCapHit, styleUncertain });   // surfaced in the UI too
 });
 
