@@ -25,16 +25,28 @@
      `<li class="${r.pass ? 'pass' : 'fail'}">${r.pass ? 'PASS' : 'FAIL'} — ${r.name}` +
      (r.error ? `<br>&nbsp;&nbsp;&nbsp;&nbsp;${r.error}` : '') + `</li>`).join('');
    const failed = results.filter(r => !r.pass).length;
-   el.insertAdjacentHTML('beforebegin',
-     `<p><b>${results.length - failed}/${results.length} passed</b></p>`);
+   // Reuse the existing summary line if one is already sitting directly before this
+   // list (e.g. from a previous drop) instead of stacking a new one each render.
+   let summary = el.previousElementSibling;
+   if (!summary || !summary.classList.contains('fc-summary')) {
+     el.insertAdjacentHTML('beforebegin', '<p class="fc-summary"></p>');
+     summary = el.previousElementSibling;
+   }
+   summary.innerHTML = `<b>${results.length - failed}/${results.length} passed</b>`;
  };
- render(FC.runAll(null), document.getElementById('units'));
+ FC.runAll(null).then(results => render(results, document.getElementById('units')));
 
  const drop = document.getElementById('drop');
  drop.addEventListener('dragover', e => e.preventDefault());
  drop.addEventListener('drop', async e => {
    e.preventDefault();
-   const text = await e.dataTransfer.files[0].text();
-   render(FC.runAll(text), document.getElementById('goldens'));
+   const file = e.dataTransfer.files && e.dataTransfer.files[0];
+   if (!file) {
+     document.getElementById('goldens').innerHTML =
+       '<li class="fail">FAIL — no file found in the drop payload; drop the .filter file itself</li>';
+     return;
+   }
+   const text = await file.text();
+   render(await FC.runAll(text), document.getElementById('goldens'));
  });
 </script>
