@@ -72,9 +72,20 @@ Cross-block **intersection** was measured too, and is worse (264 resolved, zero 
 
 The resolution is to stop resolving one true class and keep the ambiguity explicitly:
 
-- Each item carries `classCandidates: string[] | null` — the class set of the **most specific** (smallest) `Class` set among the blocks that name it exactly. `null` means no block gives any class information.
-- This strictly generalises the single-value rule (a size-1 set is just the specific case) and keeps its accuracy: `Emerald` still resolves to `Jewels` from its dedicated block rather than being polluted by a 10-class catch-all list that happens to also name it.
-- A `Class` condition is then evaluated against the candidate set, tri-state:
+Each item carries `classCandidates: string[] | null`. `null` means no block gives any class information.
+
+**Deriving the candidate set — "smallest wins" alone is unsound.** Measured on the real filter: NeverSink emits the *same* 60-name `BaseType` list in two sibling blocks split by **disjoint** class sets — a 7-class set (Body Armours, Bows, Crossbows, Quarterstaves, Staves, Talismans, Two Hand Maces) and a 10-class set (Boots, Bucklers, Foci, Gloves, Helmets, One Hand Maces, Sceptres, Shields, Spears, Wands). Neither is a dedicated block; they partition the list by equipment slot, and only one ever fires per item. Picking the smaller set assigns all 106 items the 7-class set — so `Tawhoan Tower Shield` would get candidates that **exclude `Shields`**, and the evaluator would confidently answer `false` to `Class == "Shields"` for an item that is a shield. **A confident wrong answer is worse than an honest `unknown`** — it silently moves an item into the wrong show/hide bucket, which is the exact failure this whole design exists to prevent.
+
+The rule must therefore distinguish *specific* evidence from *conflicting* evidence. Given all distinct `Class` sets among enabled blocks naming the item via an exact `BaseType ==`:
+
+1. **A singleton set wins.** A block naming exactly one class is a dedicated claim about this item. `Emerald` → `['Jewels']`, immune to the 10-class catch-all that also lists it.
+2. **Otherwise, if one set is a subset of all the others, use it** — consistent, nested evidence, and the narrowest is the most specific.
+3. **Otherwise the evidence conflicts** (disjoint or partially-overlapping sets, as in the 7-vs-10 split). Use the **union**. The item could belong to any of them, so keeping all possibilities makes the evaluator return `unknown` where it genuinely cannot tell, instead of guessing. `Tawhoan Tower Shield` → the 17-class union → `Class == "Shields"` is a partial overlap → `unknown`. Honest.
+4. **No `Class`-bearing block** → `null`.
+
+Only case 1 and case 2 assert anything. Case 3 deliberately widens rather than narrows, trading resolution for truthfulness.
+
+A `Class` condition is then evaluated against the candidate set, tri-state:
 
 | Relation | Result |
 |---|---|
