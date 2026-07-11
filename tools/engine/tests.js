@@ -116,3 +116,50 @@ FC.golden('ambiguousDisabled surfaces exactly the 14-line residual in the real f
   const { ambiguousDisabled } = FC.parseFilter(text);
   FC.assertEq(ambiguousDisabled.length, 14, 'ambiguousDisabled count');
 });
+
+// --- Item-set derivation (Task 3) ---
+
+FC.test('exact BaseType== names become concrete items', () => {
+  const { blocks } = FC.parseFilter('Show\n\tBaseType == "Divine Orb" "Chaos Orb"\n');
+  const r = FC.deriveItemSet([blocks]);
+  FC.assertEq(r.items.map(i => i.name).sort(), ['Chaos Orb', 'Divine Orb'], 'names');
+});
+
+FC.test('substring pattern expands against the concrete pool, across filters', () => {
+  const a = FC.parseFilter('Show\n\tBaseType == "Omen of Chance" "Omen Sceptre"\n').blocks;
+  const b = FC.parseFilter('Show\n\tBaseType "Omen "\n').blocks;
+  const r = FC.deriveItemSet([a, b]);
+  const names = r.items.filter(i => !i.isPattern).map(i => i.name).sort();
+  FC.assertEq(names, ['Omen Sceptre', 'Omen of Chance'], 'both, incl. the weapon');
+});
+
+FC.test('a pattern expanding to nothing survives as a pattern-item', () => {
+  const { blocks } = FC.parseFilter('Show\n\tBaseType "Nonexistent "\n');
+  const r = FC.deriveItemSet([blocks]);
+  FC.assertEq(r.items.length, 1, 'one item');
+  FC.assertEq(r.items[0].isPattern, true, 'is a pattern-item');
+  FC.assertEq(r.coverage.patternsUnexpanded, 1, 'counted as unexpanded');
+});
+
+FC.test('class map is seeded from blocks pinning BaseType== and Class together', () => {
+  const { blocks } = FC.parseFilter('Show\n\tClass == "Currency"\n\tBaseType == "Divine Orb"\n');
+  const r = FC.deriveItemSet([blocks]);
+  FC.assertEq(r.items[0].class, 'Currency', 'resolved class');
+  FC.assertEq(r.coverage.withClass, 1, 'coverage');
+});
+
+FC.golden('BaseType "Omen " matches the weapon too (game behaviour, not a bug)', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks]);
+  const names = items.map(i => i.name);
+  FC.assertTrue(names.includes('Omen Sceptre'), '"Omen Sceptre" must be in the item set');
+  FC.assertTrue('Omen Sceptre'.includes('Omen '), 'the weapon really does contain "Omen "');
+  FC.assertTrue(names.includes('Liquid Verisium'), '"Liquid Verisium" must be in the item set');
+});
+
+FC.golden('class map resolves a useful share of items', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { coverage } = FC.deriveItemSet([blocks]);
+  FC.assertTrue(coverage.withClass > 0, 'some classes resolved');
+  console.log('item-set coverage', coverage);   // surfaced in the UI too
+});
