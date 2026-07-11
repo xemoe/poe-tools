@@ -26,8 +26,19 @@ window.FC = window.FC || {};
 
   // Splits a body line into keyword, operator, and quoted-or-bare values.
   // HasExplicitMod uses an UNSPACED operator+value (>=7) — the regex must allow it.
+  const BODY_RE = /^\s*([A-Za-z]+)\s*(==|>=|<=|=|>|<)?\s*(.*)$/;
+
+  // True iff `line` is even SHAPED like a directive (leading keyword-like word),
+  // regardless of whether that word is on the CONDITIONS/ACTIONS whitelist. Used
+  // to tell "cannot possibly be a directive" (banners, punctuation-led notes)
+  // apart from "keyword-shaped but not a recognized keyword" — the two need
+  // different handling inside disabled blocks (see parseFilter below).
+  function looksLikeDirective(line) {
+    return BODY_RE.test(line);
+  }
+
   function parseBody(line, lineNo) {
-    const m = /^\s*([A-Za-z]+)\s*(==|>=|<=|=|>|<)?\s*(.*)$/.exec(line);
+    const m = BODY_RE.exec(line);
     if (!m) return null;
     const keyword = m[1];
     const op = m[2] || null;
@@ -44,7 +55,7 @@ window.FC = window.FC || {};
 
   FC.parseFilter = function (text) {
     const lines = text.split(/\r?\n/);
-    const blocks = [], unparsed = [];
+    const blocks = [], unparsed = [], ambiguousDisabled = [];
     let cur = null;
 
     for (let i = 0; i < lines.length; i++) {
@@ -64,21 +75,40 @@ window.FC = window.FC || {};
       if (trimmed.startsWith('#')) {
         // A '#' line is EITHER a disabled body line (belongs to the disabled block
         // above) OR an ordinary comment/section-banner that happens to sit between
-        // blocks. Both look identical (leading '#') — the only reliable signal is
-        // content: real disabled directives always start with a recognized
-        // keyword. Section banners ("#===...", "# [[0400]] ...", "# !! Waypoint..."
-        // ) and free-text notes ("# Sanctum keys") do not, and the real filter has
-        // both sitting directly after a disabled block's last real line, before
-        // the next header — so only attach the line if it actually parses.
+        // blocks. Both look identical after a naive strip (leading '#') — but they
+        // are NOT identical in what follows the '#' in the raw line, and that is
+        // what we discriminate on (structure, not whitelist membership):
+        //
+        //   - Section banners ("#===...", "# [[0400]] ...", "# !! Waypoint...")
+        //     and free-text notes never even look like `Keyword value...` once the
+        //     '#' is stripped (no leading keyword-shaped word at all) — they CANNOT
+        //     be a directive in any filter, so they're safely ignored as comments.
+        //   - A real disabled directive is produced by this file's own tooling by
+        //     prefixing the original line with a bare '#' — no space inserted — so
+        //     it is either tab-indented ("#\tMirrored False") or glued at column 0
+        //     ("#CustomAlertSound ..."). A literal '#<space>Word...' is this file's
+        //     own hand-authored comment convention (see the header block at the top
+        //     of the file) and — verified against the real filter, zero exceptions
+        //     — never a genuine disabled directive, even when the leading word
+        //     happens to collide with a real keyword (e.g. "# Class notes for the
+        //     following section" must not be fabricated into a Class condition).
+        //   - Anything left — keyword-shaped but either not on the CONDITIONS/
+        //     ACTIONS whitelist, or whitelisted but shaped like the hand-authored
+        //     '# word' comment convention above — is structurally indistinguishable
+        //     from a real-but-unknown directive. Per "never guess, never silently
+        //     drop", it is surfaced in `ambiguousDisabled`, not fabricated and not
+        //     discarded.
         if (cur && !cur.enabled) {
           const candidate = trimmed.replace(/^#\s?/, '');
           const parsed = parseBody(candidate, lineNo);
-          if (parsed) {
+          const spacedComment = /^#[ ]/.test(trimmed);
+          if (parsed && !spacedComment) {
             if (parsed.kind === 'condition') cur.conditions.push(parsed.node);
             else                             cur.actions.push(parsed.node);
+          } else if (looksLikeDirective(candidate)) {
+            ambiguousDisabled.push({ line: lineNo, text: line, blockLine: cur.line });
           }
-          // else: not a recognized keyword — it's a comment, not a body line.
-          // Silently ignored, same as any other comment (not reported as unparsed).
+          // else: doesn't even look like a directive — an ordinary comment.
         }
         continue;                                   // banner/comment/handled above
       }
@@ -89,6 +119,6 @@ window.FC = window.FC || {};
       if (parsed.kind === 'condition') cur.conditions.push(parsed.node);
       else                             cur.actions.push(parsed.node);
     }
-    return { blocks, unparsed };
+    return { blocks, unparsed, ambiguousDisabled };
   };
 })(window.FC);
