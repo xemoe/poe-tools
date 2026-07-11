@@ -1,0 +1,180 @@
+# Filter Compare — design
+
+**Date:** 2026-07-11
+**Status:** approved
+
+## Problem
+
+Compare my PoE2 loot filter against someone else's and answer four questions:
+
+1. What does their filter show that mine hides (and vice versa)?
+2. How does each filter style and sound the same item?
+3. Which filter is stricter overall?
+4. Where do our rules actually differ?
+
+Other filters are *mostly* NeverSink-family but not always, so the tool must not fall apart on a third-party or hand-written filter.
+
+## Why a semantic engine
+
+Two versions of a NeverSink filter align cleanly on their `$type->`/`$tier->` tags. A filter from a different author has no shared key — different ordering, grouping, and naming — so a rule-level diff produces mostly noise, and it cannot answer question 1 in terms of real items at all.
+
+So the backbone is **behavioural**: run both filters against a set of items and compare the outcomes. Tag-based rule diffing is layered on top and activates only when both files carry NeverSink tags. The tool degrades gracefully rather than breaking.
+
+## Deliverable
+
+`tools/filter-compare.html` — a single self-contained file. Double-click to open; drag a `.filter` into each of two drop zones. No install, no server, no build step, no network. Sharing it means sending one file.
+
+This preserves the repo's zero-toolchain property (see `CLAUDE.md`).
+
+## Architecture
+
+Six units, each independently testable, in a straight pipeline.
+
+### 1. Parser — text → `Block[]`
+
+```
+Block {
+  kind: 'Show' | 'Hide'
+  enabled: boolean            // false for #-prefixed (generator-disabled) blocks
+  tag: { type, tier, style } | null
+  conditions: Condition[]
+  actions: Action[]
+  line: number                // 1-indexed, for citing back to the file
+  raw: string
+}
+```
+
+Must handle this filter's real quirks (all verified against `0.5/POE2_0_0_5.filter`):
+
+- **Column-0 body lines belong to the block above.** All 135 active `CustomAlertSound` lines are unindented. A column-0 line is *not* a block boundary — only `^Show` / `^Hide` / `^#Show` / `^#Hide` are.
+- **Disabled blocks** are `#`-prefixed on *every* line. Parse them, mark `enabled: false`, exclude from evaluation. They are 1541 lines — over a third of the file.
+- **The tag is optional.** L3315 is a bare `Hide` with no tag.
+- **Actions may precede conditions** (also L3315). Do not assume order.
+- **Unknown keywords do not crash the parse.** They are recorded and surfaced (see Error handling).
+
+### 2. Item-set derivation
+
+Scan the `BaseType` / `Class` conditions of **both** filters:
+
+- `BaseType == "X"` → concrete item named `X`.
+- Bare `BaseType "X"` → **substring pattern**. Expand against the pool of concrete names gathered from both files. `"Liquid "` and `"Omen "` carry load-bearing trailing spaces; match on the raw string, never a trimmed one.
+- `Class == "X"` → a class-level entry, used when no concrete base is known.
+
+Each derived item carries `{ name, class }`, class inferred from a co-occurring `Class` condition where present.
+
+**Known limit:** a rule scoped only by class (e.g. all Body Armours) yields a class-level result, not per-item results. Accepted — it needs no external item database, works offline, and cannot go stale on a patch.
+
+### 3. Context
+
+User-settable, because visibility is meaningless without it: `AreaLevel`, `ItemLevel`, `Rarity`, `Quality`, `Sockets`, `StackSize`, `Corrupted`.
+
+Default preset: endgame (area 80, ilvl 80, quality 0, sockets 0, stack 1, not corrupted).
+
+This matters concretely: `0.5/POE2_0_0_5.filter` hides *all* Rare gear at `AreaLevel >= 65` (L2251) and all Normal/Magic gear likewise (L1912). The same item is shown while levelling and hidden in maps. A tool without a context knob would be wrong half the time.
+
+### 4. Evaluator — `(item, context, Block[]) → Outcome`
+
+PoE2 semantics, which are **not** plain first-match-wins:
+
+```
+for block in blocks where block.enabled:
+    if all conditions match:
+        accumulate block.actions into style
+        if block has Continue:  keep going          # 39 blocks do this
+        else:                   stop                # this is the deciding block
+```
+
+`Continue` blocks (39 of them, all in decorator sections) apply styling and fall through. The *deciding* block is the first match without `Continue`.
+
+```
+Outcome {
+  visibility: 'show' | 'hide' | 'uncertain'
+  style: { textColor, borderColor, bgColor, fontSize, minimapIcon, beam, sound }
+  decidedBy: Block | null
+  accumulated: Block[]        // the Continue chain that styled it
+  uncertainBecause: Condition[] | null
+}
+```
+
+**The honesty mechanism.** Some conditions cannot be decided from a base name plus context: `HasExplicitMod`, `AnyEnchantment`, `HasVaalUniqueMod`, `IsVaalUnique`, `Mirrored`, `TwiceCorrupted`, `Identified`, `UnidentifiedItemTier`, `GemLevel`, `DropLevel`.
+
+Condition evaluation is therefore **tri-state**: `true` / `false` / `unknown`. A block whose match hinges on `unknown` makes the outcome `uncertain`. Uncertain items are reported in their own bucket and **never folded into the show/hide counts**.
+
+Rationale: a tool that guesses will confidently report "they show this, you hide it" when it does not know. Fewer confident answers beat plausible-sounding wrong ones. This is the single most important property of the design.
+
+Operator semantics that must be implemented exactly, not normalised:
+
+- `BaseType ==` is exact; bare `BaseType` is **substring**. 27 rules depend on the substring form.
+- `HasExplicitMod >=N` is a **count of how many of the listed mods must match**, not a numeric comparison. (It is also `unknown` in practice — no mod data.)
+- `Rarity` is a bare space-separated set membership test, never an operator.
+
+### 5. Comparator
+
+Run the item set through both filters under the same context. Bucket each item:
+
+| Bucket | Meaning |
+|--------|---------|
+| `onlyTheirsShows` | they show it, I hide it — **drops I am missing** |
+| `onlyMineShows` | I show it, they hide it |
+| `bothShowDiffer` | both show it, but style or sound differs |
+| `bothShowSame` | identical treatment |
+| `bothHide` | both hide it |
+| `uncertain` | outcome depends on a condition the engine cannot decide |
+
+Plus per-category totals (currency, uniques, waystones, gear, …) for the strictness summary.
+
+### 6. Rule diff (conditional)
+
+Active only when **both** files carry `$type->` tags. Aligns blocks on `(type, tier)` and classifies each as added / removed / changed (conditions, actions, or enabled-state). Skipped with an explanatory note otherwise.
+
+## UI
+
+- Two drop zones: **Mine** and **Theirs**.
+- A context bar (preset dropdown + individual knobs).
+- Four views, one per question:
+  1. **Differences** — the `onlyTheirsShows` / `onlyMineShows` buckets. The primary view.
+  2. **Side by side** — pick an item, see both filters' rendered label, colors, icon, beam, sound.
+  3. **Strictness** — shown/hidden totals per category.
+  4. **Rule diff** — tag-aligned, when available.
+- An **Uncertain** count is always visible, never hidden in a corner.
+
+Item labels are rendered approximately (colored chip, relative font size, border, icon glyph) — close enough to compare, not a pixel-accurate game mock.
+
+## Error handling
+
+Never fail silently, never guess.
+
+- Lines the parser does not understand are collected and surfaced as a banner: *"N lines not understood"*, expandable to the actual lines. They are not dropped quietly.
+- An unknown condition keyword marks its block unevaluatable; the block is listed rather than skipped.
+- A file that yields zero blocks is reported as "this does not look like a filter", not rendered as an empty comparison.
+- A missing/empty drop zone disables comparison rather than half-rendering.
+
+## Testing
+
+`tools/tests.html` — runs in the browser, no toolchain. Assertions run against the **real** `0.5/POE2_0_0_5.filter`, using the verified facts from the project analysis as a ready-made oracle:
+
+| Assertion | Expected |
+|-----------|----------|
+| Active blocks | 293 (218 `Show`, 75 `Hide`) |
+| Disabled blocks | 219 (200 `#Show`, 19 `#Hide`) |
+| `Continue` statements | 39, each the last line of its block |
+| Active `CustomAlertSound` lines | 135, all at column 0, attached to the block above |
+| Distinct condition keywords | the 23 known ones, no more |
+| `Minimal` blocks | 0 |
+| Rare gear, area 82 | hidden, decided by L2251 |
+| Rare gear, area 30 | not hidden by L2251 |
+| Substring matching | `BaseType "Liquid "` matches `Liquid Emotion`; `BaseType == "Omen"` does not match `Omen of Amelioration` |
+| Untagged block | L3315 parses, with `tag: null` |
+
+If the parser miscounts blocks, these fail immediately. That is the point.
+
+## Out of scope
+
+- Editing or writing filters. **Read-only.** The `.filter` is FilterBlade-generated and hand edits are destroyed on re-download (`CLAUDE.md`); this tool must never write to it.
+- Comparing more than two filters at once.
+- A bundled PoE2 item database.
+- Pixel-accurate in-game rendering.
+
+## Consequence for repo docs
+
+`CLAUDE.md` currently states there are no tests and no build. Adding `tools/tests.html` makes the first half false. It must be updated in the same change, and must state that the tool is read-only with respect to the `.filter`.
