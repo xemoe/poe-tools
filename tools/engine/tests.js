@@ -339,3 +339,194 @@ FC.golden('the full conflicting-evidence family (shields, bucklers, rings, jewel
     FC.assertEq(item.classCandidates, null, `${name} candidates must be null`);
   }
 });
+
+// --- Evaluator (Task 4) ---
+//
+// Item shape (fixed by Task 3, after this suite's earlier tests were written):
+// { name, classCandidates: string[] | null, isPattern }. There is no `class`
+// field. `classCandidates` is a SET of possible classes; a Class condition is
+// tri-state over that set (see evaluator.js and itemset.js for the rationale).
+
+const EVAL_CTX = { areaLevel: 80, itemLevel: 80, rarity: 'Rare', quality: 0,
+                    sockets: 0, stackSize: 1, corrupted: false };
+
+FC.test('first match without Continue decides visibility', () => {
+  const { blocks } = FC.parseFilter(
+    'Hide\n\tBaseType == "X"\nShow\n\tBaseType == "X"\n');
+  const o = FC.evaluate(blocks, { name: 'X', classCandidates: null, isPattern: false }, EVAL_CTX);
+  FC.assertEq(o.visibility, 'hide', 'first block wins');
+});
+
+FC.test('Continue falls through and accumulates style', () => {
+  const { blocks } = FC.parseFilter(
+    'Show\n\tBaseType == "X"\n\tSetFontSize 45\n\tContinue\nShow\n\tBaseType == "X"\n\tSetFontSize 30\n');
+  const o = FC.evaluate(blocks, { name: 'X', classCandidates: null, isPattern: false }, EVAL_CTX);
+  FC.assertEq(o.visibility, 'show', 'shown');
+  FC.assertEq(o.style.fontSize, 30, 'later block overrides the Continue block');
+  FC.assertEq(o.accumulated.length, 1, 'one Continue block accumulated');
+});
+
+FC.test('AreaLevel gates the endgame hide layer', () => {
+  const { blocks } = FC.parseFilter(
+    'Hide\n\tRarity Rare\n\tAreaLevel >= 65\nShow\n\tBaseType == "X"\n');
+  const item = { name: 'X', classCandidates: null, isPattern: false };
+  FC.assertEq(FC.evaluate(blocks, item, { ...EVAL_CTX, areaLevel: 82 }).visibility, 'hide', 'maps');
+  FC.assertEq(FC.evaluate(blocks, item, { ...EVAL_CTX, areaLevel: 30 }).visibility, 'show', 'levelling');
+});
+
+FC.test('an undecidable condition yields uncertain, not a guess', () => {
+  const { blocks } = FC.parseFilter('Show\n\tBaseType == "X"\n\tHasExplicitMod >=7 "a" "o"\n');
+  const o = FC.evaluate(blocks, { name: 'X', classCandidates: null, isPattern: false }, EVAL_CTX);
+  FC.assertEq(o.visibility, 'uncertain', 'must not guess');
+  FC.assertEq(o.uncertainBecause[0].keyword, 'HasExplicitMod', 'reason recorded');
+});
+
+FC.test('bare BaseType is a substring match', () => {
+  const { blocks } = FC.parseFilter('Show\n\tBaseType "Omen "\n');
+  const hit  = FC.evaluate(blocks, { name: 'Omen Sceptre',  classCandidates: null, isPattern: false }, EVAL_CTX);
+  const miss = FC.evaluate(blocks, { name: 'Chaos Orb',     classCandidates: null, isPattern: false }, EVAL_CTX);
+  FC.assertEq(hit.visibility,  'show', 'substring hits the weapon');
+  FC.assertEq(miss.visibility, 'hide', 'no match at all -> nothing shows it');
+});
+
+FC.test('unresolved class makes a Class condition uncertain', () => {
+  const { blocks } = FC.parseFilter('Show\n\tClass == "Currency"\n');
+  const o = FC.evaluate(blocks, { name: 'X', classCandidates: null, isPattern: false }, EVAL_CTX);
+  FC.assertEq(o.visibility, 'uncertain', 'unknown class must not be assumed');
+});
+
+FC.test('a pattern item makes a BaseType condition uncertain, never a guessed substring result', () => {
+  const { blocks } = FC.parseFilter('Show\n\tBaseType "Omen "\n');
+  const o = FC.evaluate(blocks, { name: 'Omen ', classCandidates: null, isPattern: true }, EVAL_CTX);
+  FC.assertEq(o.visibility, 'uncertain', 'pattern-vs-pattern is undecidable, not assumed true or false');
+});
+
+FC.test('the Class tri-state over a candidate set: full overlap decides true (Divine Orb shape)', () => {
+  const { blocks } = FC.parseFilter('Show\n\tClass == "Incubators" "Stackable Currency"\n');
+  const item = { name: 'Divine Orb', classCandidates: ['Incubators', 'Stackable Currency'], isPattern: false };
+  const o = FC.evaluate(blocks, item, EVAL_CTX);
+  FC.assertEq(o.visibility, 'show', 'every candidate satisfies the condition -> decided true, no guess');
+});
+
+FC.test('the Class tri-state over a candidate set: partial overlap is uncertain, not a guess', () => {
+  const { blocks } = FC.parseFilter('Show\n\tClass == "Rings"\n');
+  const item = { name: 'Y', classCandidates: ['Rings', 'Belts'], isPattern: false };
+  const o = FC.evaluate(blocks, item, EVAL_CTX);
+  FC.assertEq(o.visibility, 'uncertain', 'some candidates match, some do not -> unknown, not true or false');
+});
+
+FC.test('FC.UNDECIDABLE is exposed as the produced interface artifact and contains the specified keywords', () => {
+  FC.assertTrue(FC.UNDECIDABLE instanceof Set, 'must be a Set');
+  for (const kw of ['HasExplicitMod', 'AnyEnchantment', 'HasVaalUniqueMod', 'IsVaalUnique',
+    'Mirrored', 'TwiceCorrupted', 'Identified', 'UnidentifiedItemTier', 'GemLevel', 'DropLevel',
+    'Height', 'Width', 'BaseArmour', 'BaseEvasion', 'BaseEnergyShield']) {
+    FC.assertTrue(FC.UNDECIDABLE.has(kw), `${kw} must be undecidable`);
+  }
+});
+
+// --- MEASURED DISCOVERY, end-to-end against the real filter ---
+//
+// The brief's own canonical golden test (and the task-4 verification checklist) assumed
+// "Rare Iron Ring @ AreaLevel 82" is HIDDEN by the endgame Class+AreaLevel gate at L2251
+// ($tier->raresendgame). Running the evaluator end-to-end against the real 5172-line filter
+// falsifies that assumption: L424 ($type->exotic->state $tier->twicecorruptedrare) fires
+// EARLIER for literally any Rare-rarity item —
+//     TwiceCorrupted True
+//     Rarity Rare
+// — with NO Class/BaseType restriction at all, and TwiceCorrupted is (correctly, per the
+// tri-state design) undecidable. Every Rare item hits this block before L2251 is ever
+// reached, so the honest engine reports 'uncertain', not 'hide' — it genuinely cannot tell
+// whether a random Rare ring is twice-corrupted, and refuses to guess "probably not" just to
+// reach a more satisfying-looking answer further down the file. This is NOT an evaluator bug:
+// it is the tri-state design working exactly as specified, revealing that this real filter's
+// "exotic item state" section (an unconditional highlight-anything-twice-corrupted rule)
+// dominates first-pass evaluation for nearly the whole item pool. See task-4-report.md.
+FC.golden('Iron Ring is UNCERTAIN end-to-end, not HIDDEN — an earlier universal TwiceCorrupted gate (L424) pre-empts the endgame Class+AreaLevel hide layer (L2251), at both AreaLevel 82 and 30', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const item = { name: 'Iron Ring', classCandidates: ['Rings'], isPattern: false };
+  const base = { areaLevel: 82, itemLevel: 80, rarity: 'Rare', quality: 0,
+                 sockets: 0, stackSize: 1, corrupted: false };
+
+  const maps = FC.evaluate(blocks, item, base);
+  FC.assertEq(maps.visibility, 'uncertain', 'the earlier universal gate wins, not the endgame hide layer');
+  FC.assertTrue(!!maps.decidedBy && !!maps.decidedBy.tag, 'a tagged block decided (pre-empted) it');
+  FC.assertEq(maps.decidedBy.tag.tier, 'twicecorruptedrare', 'pre-empted by the exotic-state gate, not raresendgame');
+  FC.assertEq(maps.uncertainBecause[0].keyword, 'TwiceCorrupted', 'the undecidable condition is TwiceCorrupted, not Class');
+
+  const lvl = FC.evaluate(blocks, item, { ...base, areaLevel: 30 });
+  FC.assertEq(lvl.visibility, 'uncertain', 'the same universal gate has no AreaLevel condition, so it fires while levelling too');
+  FC.assertEq(lvl.decidedBy.tag.tier, 'twicecorruptedrare', 'still the exotic-state gate, not raresendgame, at either area level');
+});
+
+// The Class+AreaLevel mechanism itself (Task 3's design; the reason for this whole golden
+// test) DOES work exactly as the brief describes — it is simply never reached end-to-end
+// because of the L424 pre-emption above. Slicing the block list to start just before the
+// endgame hide-layer section (L2251), well past the early exotic-state/decorator noise,
+// isolates and confirms the mechanism in the real filter's own rule text (not a synthetic
+// stand-in — see the Step-1 synthetic unit test for that).
+FC.golden('isolated from the L424 pre-emption, the real L2251 Class+AreaLevel gate decides Iron Ring exactly as designed', (text) => {
+  const { blocks: allBlocks } = FC.parseFilter(text);
+  const blocks = allBlocks.filter(b => b.line >= 2200);   // just above L2251, past the earlier noise
+  const item = { name: 'Iron Ring', classCandidates: ['Rings'], isPattern: false };
+  const base = { areaLevel: 82, itemLevel: 80, rarity: 'Rare', quality: 0,
+                 sockets: 0, stackSize: 1, corrupted: false };
+
+  const maps = FC.evaluate(blocks, item, base);
+  FC.assertEq(maps.visibility, 'hide', 'a Rare ring is hidden in maps once the earlier gate is out of the way');
+  FC.assertEq(maps.decidedBy.tag.tier, 'raresendgame', 'decided by the endgame rare hide layer');
+
+  const lvl = FC.evaluate(blocks, item, { ...base, areaLevel: 30 });
+  FC.assertTrue(!lvl.decidedBy || !lvl.decidedBy.tag || lvl.decidedBy.tag.tier !== 'raresendgame',
+    'the endgame layer must NOT decide it while levelling');
+});
+
+// Same discovery, for Divine Orb: the SAME L424 gate (not the Class mechanism) is why it
+// does not decide end-to-end. Confirms the uncertainty is not a class-candidate regression.
+FC.golden('Divine Orb is UNCERTAIN end-to-end too, for the identical reason (L424), not a class-candidate failure', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks]);
+  const divineOrb = items.find(i => i.name === 'Divine Orb');
+  FC.assertTrue(!!divineOrb, 'Divine Orb must be in the derived item set');
+  FC.assertEq(divineOrb.classCandidates.slice().sort(), ['Incubators', 'Stackable Currency'], 'candidate set intact');
+
+  const o = FC.evaluate(blocks, divineOrb, EVAL_CTX);
+  FC.assertEq(o.visibility, 'uncertain', 'pre-empted before the currency block is ever reached');
+  FC.assertEq(o.decidedBy.tag.tier, 'twicecorruptedrare', 'same universal gate as Iron Ring, not a currency- or class-specific rule');
+  FC.assertEq(o.uncertainBecause[0].keyword, 'TwiceCorrupted', 'undecidable because of TwiceCorrupted, never because of Class');
+});
+
+// Isolated from that pre-emption, Divine Orb's class-candidate set decides 'show' against the
+// real currency block exactly as Task 3's design intends — the whole reason classCandidates
+// exists. This is the mechanism-level proof; the two goldens above are the honest end-to-end
+// report of what actually happens when the whole file runs.
+FC.golden('isolated from the L424 pre-emption, Divine Orb decides true against the real currency block (Task 3 design goal, confirmed)', (text) => {
+  const { blocks: allBlocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([allBlocks]);
+  const divineOrb = items.find(i => i.name === 'Divine Orb');
+  const blocks = allBlocks.filter(b => b.line >= 3300);   // just above L3322, past all exotic-state/decorator noise
+  const o = FC.evaluate(blocks, divineOrb, EVAL_CTX);
+  FC.assertEq(o.visibility, 'show', 'every candidate satisfies the currency block\'s Class condition -> decided true, no guess');
+  FC.assertEq(o.decidedBy.tag.type, 'currency', 'decided by the real currency tier block');
+});
+
+// Regression guard for the headline "is this tool useful or drowning in non-answers" measure
+// (task-4 verification requirement). At the stated endgame context, across all 1170 derived
+// items, the overwhelming majority land in 'uncertain' — dominated by two early, unconditional
+// gates that have no Class/BaseType restriction at all: an "Instance Local Items"/"Quest
+// Items" Class rule (L282, catches every item with no class information) and the
+// TwiceCorrupted exotic-state rule above (L424, catches every item WITH class information,
+// since Rarity Rare is nearly universal and TwiceCorrupted can never be decided). Pinned here
+// so a change to evaluator.js or the filter is never silently absorbed; see task-4-report.md
+// for the full breakdown and discussion of what this means for the tool's usefulness.
+FC.golden('endgame show/hide/uncertain counts are pinned against the real filter (regression guard)', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks]);
+  let show = 0, hide = 0, uncertain = 0;
+  for (const item of items) {
+    const v = FC.evaluate(blocks, item, EVAL_CTX).visibility;
+    if (v === 'show') show++; else if (v === 'hide') hide++; else uncertain++;
+  }
+  FC.assertEq(items.length, 1170, 'total derived items');
+  FC.assertEq({ show, hide, uncertain }, { show: 52, hide: 1, uncertain: 1117 }, 'endgame (Rarity Rare) visibility counts');
+  console.log('endgame visibility counts', { total: items.length, show, hide, uncertain });   // surfaced in the UI too
+});
