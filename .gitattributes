@@ -1,0 +1,10 @@
+# The .filter is CRLF throughout and must stay byte-exact: PoE2 reads it verbatim,
+# and the deploy check is a hash-compare against the copy in the game folder.
+# Never let git normalize its line endings, on any machine, whatever core.autocrlf says.
+*.filter  -text
+*.txt     -text
+
+*.mp3     binary
+
+# Docs are ours. Pin to LF so they don't churn on checkout.
+*.md      text eol=lf
