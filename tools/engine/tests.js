@@ -158,7 +158,7 @@ FC.test('a Class condition with multiple values yields a multi-value candidate s
   FC.assertEq(r.coverage.multiCandidate, 1, 'coverage');
 });
 
-FC.test('smallest Class set wins across blocks, regardless of encounter order', () => {
+FC.test('a singleton set wins over a disjoint multi-class catch-all, regardless of encounter order (Emerald case)', () => {
   const catchAll  = 'Show\n\tClass == "A" "B" "C" "D" "E" "F" "G" "H" "I" "J"\n\tBaseType == "Emerald"\n';
   const dedicated = 'Show\n\tClass == "Jewels"\n\tBaseType == "Emerald"\n';
 
@@ -169,11 +169,48 @@ FC.test('smallest Class set wins across blocks, regardless of encounter order', 
   FC.assertEq(r2.items[0].classCandidates, ['Jewels'], 'dedicated encountered first, catch-all second');
 });
 
-FC.test('ties on candidate-set size keep the first encountered set (deterministic, not merged)', () => {
+// Regression for the CRITICAL soundness defect (design doc commit e6c0b7e): the
+// old "smallest set wins" rule picked ONE of two DISJOINT multi-class sets and
+// silently asserted a class the item might not have. Two DIFFERENT singletons
+// naming the same item is likewise conflicting evidence, not a tie to break —
+// the amended rule takes the union of both rather than guessing which is true.
+FC.test('two DIFFERENT singletons naming the same item conflict -> union of both, not a coin-flip', () => {
   const first  = 'Show\n\tClass == "Foo"\n\tBaseType == "Widget"\n';
   const second = 'Show\n\tClass == "Bar"\n\tBaseType == "Widget"\n';
   const r = FC.deriveItemSet([FC.parseFilter(first).blocks, FC.parseFilter(second).blocks]);
-  FC.assertEq(r.items[0].classCandidates, ['Foo'], 'first-encountered set wins the tie, not a merge');
+  FC.assertEq(r.items[0].classCandidates.slice().sort(), ['Bar', 'Foo'], 'union of the conflicting singletons, sorted');
+});
+
+FC.test('two disjoint multi-class sets naming the same item -> candidates are the UNION, not the smaller set', () => {
+  // Reproduces the real defect: NeverSink's 7-class and 10-class equipment-slot
+  // partitions both naming the same BaseType list. Neither set is a subset of
+  // the other and neither is a singleton, so this is genuine conflicting
+  // evidence -> union, sorted. The smaller (7-class) set must NOT win.
+  const sevenClass = 'Show\n\tClass == "Body Armours" "Bows" "Crossbows" "Quarterstaves" "Staves" "Talismans" "Two Hand Maces"\n\tBaseType == "Tawhoan Tower Shield"\n';
+  const tenClass   = 'Show\n\tClass == "Boots" "Bucklers" "Foci" "Gloves" "Helmets" "One Hand Maces" "Sceptres" "Shields" "Spears" "Wands"\n\tBaseType == "Tawhoan Tower Shield"\n';
+  const r = FC.deriveItemSet([FC.parseFilter(sevenClass).blocks, FC.parseFilter(tenClass).blocks]);
+  const expected = ['Body Armours', 'Boots', 'Bows', 'Bucklers', 'Crossbows', 'Foci', 'Gloves',
+    'Helmets', 'One Hand Maces', 'Quarterstaves', 'Sceptres', 'Shields', 'Spears', 'Staves',
+    'Talismans', 'Two Hand Maces', 'Wands'];
+  FC.assertEq(r.items[0].classCandidates.slice().sort(), expected, '17-class union, sorted');
+  FC.assertTrue(r.items[0].classCandidates.includes('Shields'), 'must contain Shields, the item\'s true class');
+});
+
+FC.test('nested Class sets: the subset wins, not the superset', () => {
+  const narrow = 'Show\n\tClass == "A" "B"\n\tBaseType == "Widget"\n';
+  const wide   = 'Show\n\tClass == "A" "B" "C"\n\tBaseType == "Widget"\n';
+  const r = FC.deriveItemSet([FC.parseFilter(narrow).blocks, FC.parseFilter(wide).blocks]);
+  FC.assertEq(r.items[0].classCandidates.slice().sort(), ['A', 'B'], 'the narrower nested subset wins');
+});
+
+FC.test('a bare (substring) Class condition co-located with an exact BaseType== is not harvested', () => {
+  // op === null here (bare `Class "Curr"`), not an exact `Class ==` list of
+  // literal class names — folding it in would treat a substring token as if
+  // it were a real class name.
+  const { blocks } = FC.parseFilter('Show\n\tClass "Curr"\n\tBaseType == "Mystery Item"\n');
+  const r = FC.deriveItemSet([blocks]);
+  FC.assertEq(r.items[0].classCandidates, null, 'bare Class condition must not seed a candidate set');
+  FC.assertEq(r.coverage.noCandidate, 1, 'coverage reflects no candidates resolved');
 });
 
 FC.test('an item named in no Class-bearing block gets classCandidates null', () => {
@@ -235,4 +272,28 @@ FC.golden('Emerald resolves to the single Jewels class, not the 10-class catch-a
   const emerald = items.find(i => i.name === 'Emerald');
   FC.assertTrue(!!emerald, 'Emerald must be in the item set');
   FC.assertEq(emerald.classCandidates, ['Jewels'], 'Emerald candidate set');
+});
+
+// Pins the fix for the CRITICAL soundness defect: the real filter emits the
+// same 60-name BaseType list (L324/L338) in two enabled sibling blocks split
+// by DISJOINT Class sets (7-class vs 10-class equipment-slot partition). The
+// old "smallest set wins" rule picked the 7-class set for every one of those
+// items, silently excluding "Shields"/"Bucklers" for actual shields/bucklers.
+// The amended rule must widen to the union instead of guessing.
+FC.golden('Tawhoan Tower Shield candidates contain Shields, not just the smaller 7-class set', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks]);
+  const item = items.find(i => i.name === 'Tawhoan Tower Shield');
+  FC.assertTrue(!!item, 'Tawhoan Tower Shield must be in the item set');
+  FC.assertTrue(!!item.classCandidates, 'must have non-null classCandidates');
+  FC.assertTrue(item.classCandidates.includes('Shields'), 'candidates must contain Shields');
+});
+
+FC.golden('Desert Buckler candidates contain Bucklers, not just the smaller 7-class set', (text) => {
+  const { blocks } = FC.parseFilter(text);
+  const { items } = FC.deriveItemSet([blocks]);
+  const item = items.find(i => i.name === 'Desert Buckler');
+  FC.assertTrue(!!item, 'Desert Buckler must be in the item set');
+  FC.assertTrue(!!item.classCandidates, 'must have non-null classCandidates');
+  FC.assertTrue(item.classCandidates.includes('Bucklers'), 'candidates must contain Bucklers');
 });
