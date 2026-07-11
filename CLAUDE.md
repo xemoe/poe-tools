@@ -64,12 +64,17 @@ Never resolve a missing-file mismatch by deleting the reference; add the file.
 
 ## Tooling
 
-Git only. **No build, no tests, no lint, no CI, no package manifest, no local validator** — never invent `npm test` / `make` / pre-commit steps. Filter syntax errors surface only when PoE2 loads the file, so the only mechanical checks are:
+No build, no lint, no CI, no package manifest, no local **filter** validator — PoE2 loading the file is still the only thing that validates filter syntax. Never invent `npm test` / `make` / pre-commit steps for `0.5/`.
+
+`tools/` is a vanilla-JS browser app + test suite: classic `<script src>`, no modules, no npm, no build, no network, no toolchain of its own either.
+
+- **`tools/` is read-only.** It only ever reads `.filter` files, never writes one. Keep it that way — the `.filter` is the user's live game config and FilterBlade regenerates it wholesale; a tool that wrote to it could destroy work irrecoverably.
 
 | Check | How |
 |-------|-----|
 | Deployed copy is current | `Get-FileHash` on `0.5/POE2_0_0_5.filter` and the game-folder copy; compare |
 | Every sound resolves | `grep -o '^CustomAlertSound "[^"]*"'` → confirm each file exists in the deploy folder |
 | Line endings intact | `git ls-files --eol -- 0.5/POE2_0_0_5.filter` → must read `i/crlf w/crlf attr/-text` |
+| Engine tests | Open `tools/tests.html`; unit tests run on load, then drop `0.5/POE2_0_0_5.filter` for the golden tests |
 
 Upstream updates: commit first, drop the new FilterBlade export over the old file, then `git diff` to see exactly what NeverSink changed and whether any local edit was lost.
