@@ -15,16 +15,26 @@ window.FC = window.FC || {};
   //
   // Class resolution — CANDIDATE SETS, not a single resolved class.
   // (See docs/superpowers/specs/2026-07-11-filter-compare-design.md, section
-  // "Class resolution — candidate sets", commit e6c0b7e, for the measured
-  // rationale. The prior rule — "smallest Class set wins" — is UNSOUND and was
+  // "Class resolution — candidate sets", commit d7c9de2, for the measured
+  // rationale. An EARLIER rule — "smallest Class set wins" — was UNSOUND and
   // proven wrong on the real filter: NeverSink emits the SAME 60-name
   // BaseType list in two sibling blocks split by DISJOINT Class sets (a
   // 7-class equipment-slot partition and a 10-class one); only one of the two
   // ever fires for a given item, so picking the smaller set silently ASSERTS
-  // a class the item may not have. `Tawhoan Tower Shield` would lose
-  // `Shields` this way, and the evaluator would confidently answer `false` to
-  // `Class == "Shields"` for an actual shield. A confident wrong answer is
-  // worse than an honest `unknown`.)
+  // a class the item may not have. A LATER rule fixed that by widening
+  // conflicting evidence to the UNION of the observed sets — but that is
+  // ALSO unsound: `Unset Ring`, `Diamond`, `Timeless Jewel`, `Silver Charm`
+  // and the Tablets appear only inside that same disjoint 7-vs-10 equipment
+  // split, whose union contains no `Rings`, `Jewels`, `Charms` or `Tablet`
+  // entry at all — so the union would hand the evaluator a candidate set
+  // that EXCLUDES the item's true class, and `Class == "Rings"` would
+  // confidently answer `false` for an actual ring. A confident wrong answer
+  // is worse than an honest `unknown`.
+  //
+  // The governing fact: a block matches `Class ∈ S` AND `BaseType ∈ B`. An
+  // item in `B` need not be in `S` — the block simply never fires for it.
+  // Co-occurrence is not membership, and a union assumes the item must be one
+  // of the observed classes, which is exactly that fallacy.
   //
   // Given all DISTINCT Class VALUE SETS among enabled blocks that name an item
   // via an exact `BaseType ==` (and pin the class via an exact `Class ==` —
@@ -35,18 +45,18 @@ window.FC = window.FC || {};
   //      dedicated claim about this one item, immune to any catch-all set
   //      that also happens to list it (`Emerald` -> ['Jewels']).
   //      Several distinct singletons naming the same item is itself
-  //      CONFLICTING evidence -> falls through to case 3.
-  //   2. Else one distinct set is a SUBSET of every other distinct set
+  //      CONFLICTING evidence -> falls through to case 4.
+  //   2. Else exactly one distinct set exists at all -> use it (`Divine Orb`
+  //      -> ['Incubators','Stackable Currency']).
+  //   3. Else one distinct set is a SUBSET of every other distinct set
   //      -> use it (nested, consistent evidence; narrowest is most specific).
-  //      This also covers the trivial case of only one distinct set at all.
-  //   3. Else the evidence CONFLICTS (disjoint or partially-overlapping, as
-  //      in the 7-vs-10-class equipment-slot split) -> use the UNION of every
-  //      distinct set, sorted. Widening is deliberate: the evaluator then
-  //      answers `unknown` where it genuinely cannot tell, instead of
-  //      guessing (`Tawhoan Tower Shield` -> the 17-class union).
-  //   4. No Class-bearing block names the item -> null.
+  //   4. Else the evidence CONFLICTS (disjoint or partially-overlapping, as
+  //      in the 7-vs-10-class equipment-slot split) -> null. The evaluator
+  //      then answers `unknown` where it genuinely cannot tell, instead of
+  //      guessing (`Tawhoan Tower Shield`, `Unset Ring` -> null).
+  //   5. No Class-bearing block names the item -> null.
   //
-  // Only cases 1 and 2 assert anything; case 3 trades resolution for truth.
+  // Only cases 1-3 assert anything; case 4 declines to.
   FC.deriveItemSet = function (blockLists) {
     const exact = new Set();          // concrete base names, pooled across all filters
     const patterns = new Set();       // bare (substring) BaseType values, raw (spaces intact)
@@ -70,14 +80,18 @@ window.FC = window.FC || {};
         if (!b.enabled) continue;     // disabled (#Show/#Hide) blocks are inert in the real game
         // Only an EXACT `Class ==` is a literal claim about class membership.
         // A bare/substring `Class "X"` (op !== '==') is not a list of class
-        // names and must never be harvested into the candidate map.
-        const cls = b.conditions.find(c => c.keyword === 'Class' && c.op === '==');
+        // names and must never be harvested into the candidate map. A block
+        // could in principle carry more than one exact `Class ==` condition
+        // (none do in the real filter today, but nothing prevents it) — harvest
+        // ALL of them, never just the first, so a second condition is never
+        // silently dropped.
+        const clsConditions = b.conditions.filter(c => c.keyword === 'Class' && c.op === '==');
         for (const c of b.conditions) {
           if (c.keyword !== 'BaseType') continue;
           if (c.op === '==') {
             for (const v of c.values) {
               exact.add(v);
-              if (cls) recordClassSet(v, cls.values);
+              for (const cls of clsConditions) recordClassSet(v, cls.values);
             }
           } else {
             for (const v of c.values) patterns.add(v);   // raw values: keeps trailing spaces
@@ -106,10 +120,11 @@ window.FC = window.FC || {};
       }
 
       // Conflicting evidence — several distinct singletons, or disjoint /
-      // partially-overlapping multi-value sets: union of everything, sorted.
-      const union = new Set();
-      for (const s of sets) for (const v of s.values) union.add(v);
-      return [...union].sort();
+      // partially-overlapping multi-value sets (the 7-vs-10-class equipment
+      // split): decline to assert. NOT a union — a union would claim the item
+      // is one of the observed classes, which is the co-occurrence fallacy
+      // this whole rule exists to avoid (`Unset Ring`, `Tawhoan Tower Shield`).
+      return null;
     };
 
     const classCandidatesByName = {};

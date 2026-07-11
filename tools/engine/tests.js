@@ -169,31 +169,46 @@ FC.test('a singleton set wins over a disjoint multi-class catch-all, regardless 
   FC.assertEq(r2.items[0].classCandidates, ['Jewels'], 'dedicated encountered first, catch-all second');
 });
 
-// Regression for the CRITICAL soundness defect (design doc commit e6c0b7e): the
-// old "smallest set wins" rule picked ONE of two DISJOINT multi-class sets and
-// silently asserted a class the item might not have. Two DIFFERENT singletons
-// naming the same item is likewise conflicting evidence, not a tie to break —
-// the amended rule takes the union of both rather than guessing which is true.
-FC.test('two DIFFERENT singletons naming the same item conflict -> union of both, not a coin-flip', () => {
+// Regression for the CRITICAL soundness defect (design doc commit e6c0b7e), AND
+// its amendment (commit d7c9de2): the old "smallest set wins" rule picked ONE
+// of two DISJOINT multi-class sets and silently asserted a class the item
+// might not have. An intermediate rule fixed that by taking the UNION — but a
+// union is ALSO unsound: it asserts the item must be one of the observed
+// classes, which is the same co-occurrence fallacy in different clothes. Two
+// DIFFERENT singletons naming the same item is conflicting evidence, not a tie
+// to break and not something to merge — the final rule declines to assert:
+// classCandidates -> null.
+FC.test('two DIFFERENT singletons naming the same item conflict -> null, not a union, not a coin-flip', () => {
   const first  = 'Show\n\tClass == "Foo"\n\tBaseType == "Widget"\n';
   const second = 'Show\n\tClass == "Bar"\n\tBaseType == "Widget"\n';
   const r = FC.deriveItemSet([FC.parseFilter(first).blocks, FC.parseFilter(second).blocks]);
-  FC.assertEq(r.items[0].classCandidates.slice().sort(), ['Bar', 'Foo'], 'union of the conflicting singletons, sorted');
+  FC.assertEq(r.items[0].classCandidates, null, 'conflicting singletons yield null, not the union');
 });
 
-FC.test('two disjoint multi-class sets naming the same item -> candidates are the UNION, not the smaller set', () => {
+FC.test('two disjoint multi-class sets naming the same item -> null, not the union, not the smaller set', () => {
   // Reproduces the real defect: NeverSink's 7-class and 10-class equipment-slot
   // partitions both naming the same BaseType list. Neither set is a subset of
   // the other and neither is a singleton, so this is genuine conflicting
-  // evidence -> union, sorted. The smaller (7-class) set must NOT win.
+  // evidence. Per the amended rule (design doc commit d7c9de2) this must be
+  // null: a union would assert the item is one of the 17 equipment classes,
+  // which excludes e.g. "Shields" never actually being a guaranteed member —
+  // the whole point is that co-occurrence in a BaseType list proves nothing.
   const sevenClass = 'Show\n\tClass == "Body Armours" "Bows" "Crossbows" "Quarterstaves" "Staves" "Talismans" "Two Hand Maces"\n\tBaseType == "Tawhoan Tower Shield"\n';
   const tenClass   = 'Show\n\tClass == "Boots" "Bucklers" "Foci" "Gloves" "Helmets" "One Hand Maces" "Sceptres" "Shields" "Spears" "Wands"\n\tBaseType == "Tawhoan Tower Shield"\n';
   const r = FC.deriveItemSet([FC.parseFilter(sevenClass).blocks, FC.parseFilter(tenClass).blocks]);
-  const expected = ['Body Armours', 'Boots', 'Bows', 'Bucklers', 'Crossbows', 'Foci', 'Gloves',
-    'Helmets', 'One Hand Maces', 'Quarterstaves', 'Sceptres', 'Shields', 'Spears', 'Staves',
-    'Talismans', 'Two Hand Maces', 'Wands'];
-  FC.assertEq(r.items[0].classCandidates.slice().sort(), expected, '17-class union, sorted');
-  FC.assertTrue(r.items[0].classCandidates.includes('Shields'), 'must contain Shields, the item\'s true class');
+  FC.assertEq(r.items[0].classCandidates, null, 'conflicting disjoint sets yield null, not the 17-class union');
+});
+
+FC.test('a block with two exact Class== conditions has BOTH harvested, not just the first', () => {
+  // The Class harvest used to take only the first exact `Class ==` condition
+  // per block (`b.conditions.find(...)`); a second one would be silently
+  // dropped. It now collects all of them via `.filter(...)`. Two DIFFERING
+  // singleton Class== conditions in the same block is conflicting evidence
+  // under the amended rule -> null. If the second condition had been silently
+  // dropped, this would incorrectly resolve to ['Foo'] instead.
+  const { blocks } = FC.parseFilter('Show\n\tClass == "Foo"\n\tClass == "Bar"\n\tBaseType == "Widget"\n');
+  const r = FC.deriveItemSet([blocks]);
+  FC.assertEq(r.items[0].classCandidates, null, 'both Class== conditions counted as conflicting evidence, not just the first');
 });
 
 FC.test('nested Class sets: the subset wins, not the superset', () => {
@@ -236,14 +251,20 @@ FC.golden('classCandidates resolves a useful share of items', (text) => {
   console.log('item-set coverage', coverage);   // surfaced in the UI too
 });
 
+// Re-measured after the amended rule (case 4: conflict -> null, not union;
+// design doc commit d7c9de2). singleCandidate is untouched (case 1 is
+// unaffected by the change); multiCandidate drops by exactly the 106 items
+// whose only evidence was the disjoint 7-vs-10-class equipment split (they
+// used to get the 17-class union, landing in multiCandidate; they now get
+// null, landing in noCandidate instead). 388 - 106 = 282; 513 + 106 = 619.
 FC.golden('coverage numbers are pinned against the real filter (regression guard)', (text) => {
   const { blocks } = FC.parseFilter(text);
   const { coverage } = FC.deriveItemSet([blocks]);
   FC.assertEq(coverage, {
     total: 1170,
     singleCandidate: 269,
-    multiCandidate: 388,
-    noCandidate: 513,
+    multiCandidate: 282,
+    noCandidate: 619,
     patterns: 20,
     patternsUnexpanded: 6,
   }, 'coverage');
@@ -274,26 +295,47 @@ FC.golden('Emerald resolves to the single Jewels class, not the 10-class catch-a
   FC.assertEq(emerald.classCandidates, ['Jewels'], 'Emerald candidate set');
 });
 
-// Pins the fix for the CRITICAL soundness defect: the real filter emits the
-// same 60-name BaseType list (L324/L338) in two enabled sibling blocks split
-// by DISJOINT Class sets (7-class vs 10-class equipment-slot partition). The
-// old "smallest set wins" rule picked the 7-class set for every one of those
-// items, silently excluding "Shields"/"Bucklers" for actual shields/bucklers.
-// The amended rule must widen to the union instead of guessing.
-FC.golden('Tawhoan Tower Shield candidates contain Shields, not just the smaller 7-class set', (text) => {
+// Pins the fix for the amended rule (design doc commit d7c9de2): the real
+// filter emits the same 60-name BaseType list (L324/L338) in two enabled
+// sibling blocks split by DISJOINT Class sets (7-class vs 10-class
+// equipment-slot partition). The union rule this replaces would hand back a
+// 17-class set that DOES include "Shields"/"Bucklers" (they're both in the
+// 10-class half) but the union is unsound regardless of whether it happens to
+// contain the right answer for THIS item — it also asserted the item must be
+// one of the 17 classes, which is false. The amended rule declines to assert
+// at all: classCandidates must be null, and the evaluator reports `unknown`
+// instead of a confident (and, for the ring/tablet family below, actively
+// wrong) answer. This is the whole point of the amendment — pin it exactly.
+FC.golden('Tawhoan Tower Shield and Unset Ring resolve to null (conflicting evidence), not a union', (text) => {
   const { blocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([blocks]);
-  const item = items.find(i => i.name === 'Tawhoan Tower Shield');
-  FC.assertTrue(!!item, 'Tawhoan Tower Shield must be in the item set');
-  FC.assertTrue(!!item.classCandidates, 'must have non-null classCandidates');
-  FC.assertTrue(item.classCandidates.includes('Shields'), 'candidates must contain Shields');
+  const byName = {};
+  for (const i of items) byName[i.name] = i;
+  for (const name of ['Tawhoan Tower Shield', 'Unset Ring']) {
+    const item = byName[name];
+    FC.assertTrue(!!item, `${name} must be in the item set`);
+    FC.assertEq(item.classCandidates, null, `${name} candidates must be null, not a union`);
+  }
 });
 
-FC.golden('Desert Buckler candidates contain Bucklers, not just the smaller 7-class set', (text) => {
+// Broader confirmation of the same fix across every name the design doc calls
+// out: the equipment-slot half of the split (shields/bucklers, whose true
+// class WAS in the old union) and the ring/jewel/charm/tablet half (whose true
+// class was NEVER in the old union — the confidently-wrong case that motivated
+// this amendment in the first place). All must be null.
+FC.golden('the full conflicting-evidence family (shields, bucklers, rings, jewels, charms, tablets) is null', (text) => {
   const { blocks } = FC.parseFilter(text);
   const { items } = FC.deriveItemSet([blocks]);
-  const item = items.find(i => i.name === 'Desert Buckler');
-  FC.assertTrue(!!item, 'Desert Buckler must be in the item set');
-  FC.assertTrue(!!item.classCandidates, 'must have non-null classCandidates');
-  FC.assertTrue(item.classCandidates.includes('Bucklers'), 'candidates must contain Bucklers');
+  const byName = {};
+  for (const i of items) byName[i.name] = i;
+  const names = [
+    'Tawhoan Tower Shield', 'Desert Buckler', 'Blacksteel Crest Shield', 'Golden Targe',
+    'Unset Ring', 'Ring', 'Two-Stone Ring', 'Diamond', 'Time-Lost Diamond', 'Timeless Jewel',
+    'Primal Markings', 'Silver Charm', 'Abyss Tablet', 'Irradiated Tablet', 'Ritual Tablet', 'Temple Tablet',
+  ];
+  for (const name of names) {
+    const item = byName[name];
+    FC.assertTrue(!!item, `${name} must be in the item set`);
+    FC.assertEq(item.classCandidates, null, `${name} candidates must be null`);
+  }
 });
