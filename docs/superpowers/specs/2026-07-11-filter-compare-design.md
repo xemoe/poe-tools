@@ -78,12 +78,17 @@ Each item carries `classCandidates: string[] | null`. `null` means no block give
 
 The rule must therefore distinguish *specific* evidence from *conflicting* evidence. Given all distinct `Class` sets among enabled blocks naming the item via an exact `BaseType ==`:
 
-1. **A singleton set wins.** A block naming exactly one class is a dedicated claim about this item. `Emerald` → `['Jewels']`, immune to the 10-class catch-all that also lists it.
-2. **Otherwise, if one set is a subset of all the others, use it** — consistent, nested evidence, and the narrowest is the most specific.
-3. **Otherwise the evidence conflicts** (disjoint or partially-overlapping sets, as in the 7-vs-10 split). Use the **union**. The item could belong to any of them, so keeping all possibilities makes the evaluator return `unknown` where it genuinely cannot tell, instead of guessing. `Tawhoan Tower Shield` → the 17-class union → `Class == "Shields"` is a partial overlap → `unknown`. Honest.
-4. **No `Class`-bearing block** → `null`.
+**The governing fact: co-occurrence is not membership.** A block matches `Class ∈ S` **AND** `BaseType ∈ B`. An item in `B` need not be in `S` — the block simply never fires for it. So an item appearing in a block's `BaseType` list tells us *nothing certain* about its class. Every rule below is therefore a heuristic, and must assert only where the filter's authoring convention makes it safe.
 
-Only case 1 and case 2 assert anything. Case 3 deliberately widens rather than narrows, trading resolution for truthfulness.
+1. **A singleton set wins.** A block naming exactly one class is a dedicated claim about this item. `Emerald` → `['Jewels']`, immune to the 10-class catch-all that also lists it. (Several *differing* singletons is conflicting evidence — fall to case 4.)
+2. **Exactly one distinct set → use it.** `Divine Orb`'s only class-bearing block is the currency rule, so `['Incubators','Stackable Currency']` stands, and the currency block decides `true` with no guess.
+3. **One set is a subset of all the others → use it** (nested, consistent evidence; the narrowest is the most specific).
+4. **Otherwise the evidence conflicts → `null` (unknown).**
+5. **No `Class`-bearing block → `null`.**
+
+**Case 4 must be `null`, not a union.** A union assumes "the item is one of these," which is exactly the co-occurrence fallacy. Measured: `Unset Ring`, `Diamond`, `Timeless Jewel`, `Silver Charm` and the Tablets appear only in the disjoint 7-vs-10 "exceptional tier" equipment lists, whose union contains **no** `Rings`, `Jewels`, `Charms` or `Tablet` entry at all. A union would hand the evaluator a candidate set excluding the item's true class, and `Class == "Rings"` on an actual ring would resolve to a confident **`false`** — silently filing it in the wrong bucket. `null` yields `unknown` instead.
+
+Only cases 1–3 assert anything. Case 4 declines to. The cost is a larger `uncertain` bucket (~9% of items); the benefit is that no item is ever confidently misclassified. That trade is the whole point of this tool.
 
 A `Class` condition is then evaluated against the candidate set, tri-state:
 
