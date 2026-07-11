@@ -1,0 +1,857 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PoE2 Filter Compare</title>
+<style>
+  :root {
+    --bg: #100f0c;
+    --panel: #1b1913;
+    --panel2: #221f17;
+    --fg: #ecdfc4;
+    --dim: #9c9280;
+    --dimmer: #6f6857;
+    --line: #3c3826;
+    --accent: #c9a227;
+    --accent-fg: #171307;
+    --danger: #e0574a;
+    --danger-bg: #3a1712;
+    --danger-line: #6b2a20;
+    --warn: #e0b34a;
+    --warn-bg: #392c11;
+    --warn-line: #6b5320;
+    --quiet-bg: #201e17;
+    --good: #6bbf6b;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: auto; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 14px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  code, .mono { font-family: ui-monospace, Consolas, "Cascadia Mono", monospace; }
+  .page { max-width: 78rem; margin: 0 auto; padding: 0 1.25rem 3rem; }
+  a { color: var(--accent); }
+
+  header.top {
+    padding: 1.1rem 1.25rem;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, var(--panel), var(--bg));
+  }
+  header.top .titlebar { max-width: 78rem; margin: 0 auto; display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; }
+  header.top h1 { font-size: 1.15rem; margin: 0; letter-spacing: .01em; }
+  header.top .readonly {
+    font-size: .8rem;
+    color: var(--dim);
+    background: var(--panel2);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: .2rem .7rem;
+  }
+  header.top .readonly b { color: var(--good); }
+  header.top p.sub { margin: .35rem 0 0; color: var(--dim); font-size: .85rem; max-width: 78rem; }
+
+  section.block { margin-top: 1.25rem; }
+  h2.h { font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 .5rem; }
+
+  /* drop zones */
+  .zones { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 40rem) { .zones { grid-template-columns: 1fr; } }
+  .zone {
+    position: relative;
+    display: block;
+    border: 2px dashed var(--line);
+    border-radius: 10px;
+    padding: 1.1rem 1.25rem;
+    text-align: center;
+    background: var(--panel);
+    cursor: pointer;
+    transition: border-color .15s ease, background .15s ease;
+  }
+  .zone:hover { border-color: var(--dimmer); }
+  .zone.dragover { border-color: var(--accent); background: var(--panel2); }
+  .zone.filled { border-style: solid; border-color: var(--good); background: var(--panel2); }
+  .zone.invalid { border-style: solid; border-color: var(--danger); background: var(--panel2); }
+  .zone .visually-hidden {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+  }
+  .zone-icon { font-size: 1.4rem; color: var(--dimmer); }
+  .zone-text { margin-top: .15rem; }
+  .zone-name { font-weight: 700; word-break: break-all; }
+  .zone-meta { color: var(--dim); font-size: .85rem; margin-top: .15rem; }
+  .zone-warn { color: var(--danger); font-size: .85rem; margin-top: .3rem; }
+  .zone-swap { font-size: .75rem; margin-top: .4rem; opacity: .7; }
+
+  /* context bar */
+  .ctxbar { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: .9rem 1.1rem; }
+  .ctxrow { display: flex; flex-wrap: wrap; gap: .85rem 1.1rem; align-items: end; }
+  .ctxfield { display: flex; flex-direction: column; gap: .2rem; font-size: .78rem; color: var(--dim); }
+  .ctxfield input[type=number], .ctxfield select {
+    background: #17150f; color: var(--fg); border: 1px solid var(--line);
+    border-radius: 5px; padding: .3rem .4rem; width: 7.5rem; font: inherit;
+  }
+  .ctxfield.bool { flex-direction: row; align-items: center; gap: .4rem; }
+  .ctxfield.bool input { width: auto; accent-color: var(--accent); }
+  .ctxfield.bool span { order: 2; }
+  details.advanced { margin-top: .75rem; }
+  details.advanced summary {
+    cursor: pointer; color: var(--dim); font-size: .82rem; padding: .2rem 0;
+    list-style: none;
+  }
+  details.advanced summary::-webkit-details-marker { display: none; }
+  details.advanced summary::before { content: "\25B8  "; }
+  details.advanced[open] summary::before { content: "\25BE  "; }
+  .ctxgrid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: .7rem 1rem; margin-top: .6rem; padding-top: .6rem; border-top: 1px dashed var(--line);
+  }
+  .ctxactions { display: flex; align-items: center; gap: .7rem; margin-top: .85rem; flex-wrap: wrap; }
+  button {
+    font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--panel2); color: var(--fg); padding: .4rem 1rem;
+  }
+  button:hover { border-color: var(--dimmer); }
+  button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 700; }
+  button.primary:hover { filter: brightness(1.08); }
+  #ctxStatus { font-size: .8rem; color: var(--dim); }
+
+  /* tabs */
+  nav.tabs { display: flex; gap: .4rem; margin-top: 1.25rem; flex-wrap: wrap; }
+  nav.tabs button { background: var(--panel); }
+  nav.tabs button.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 700; }
+
+  /* banners */
+  .banners:empty { display: none; }
+  .banner {
+    border-radius: 8px; padding: .6rem .9rem; margin: .6rem 0; font-size: .88rem;
+    border: 1px solid var(--line); background: var(--quiet-bg);
+  }
+  .banner.error { background: var(--danger-bg); border-color: var(--danger-line); color: #ffd9d3; }
+  .banner.warn { background: var(--warn-bg); border-color: var(--warn-line); color: #ffe9bd; }
+  .banner.quiet { color: var(--dim); font-size: .82rem; }
+  .banner summary { cursor: pointer; }
+  .banner ul { margin: .4rem 0 0; padding-left: 1.2rem; max-height: 14rem; overflow: auto; }
+  .banner li { margin: .1rem 0; }
+
+  /* stats bar - always visible */
+  .statsbar.empty { display: none; }
+  .statsbar { margin-top: 1rem; }
+  .statsbar.stale .stattiles { opacity: .55; }
+  .stattiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .6rem; }
+  .tile {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: .6rem .7rem; text-align: center;
+  }
+  .tile b { display: block; font-size: 1.5rem; line-height: 1.1; }
+  .tile span { color: var(--dim); font-size: .78rem; }
+  .tile.tile-uncertain { border-color: var(--warn); }
+  .tile.tile-uncertain b { color: var(--warn); }
+  .uncertain-note { color: var(--dim); font-size: .82rem; margin: .5rem 0 0; max-width: 60rem; }
+
+  .coveragebar p { color: var(--dim); font-size: .8rem; margin: .4rem 0 0; }
+
+  /* main view */
+  main.viewout { margin-top: 1rem; }
+  main.viewout > .subhead { font-size: .85rem; color: var(--dim); margin: 1rem 0 .35rem; }
+  table.rowtable { border-collapse: collapse; width: 100%; margin-top: .5rem; }
+  table.rowtable th, table.rowtable td { border-bottom: 1px solid var(--line); padding: .45rem .6rem; text-align: left; vertical-align: top; }
+  table.rowtable thead th { color: var(--dim); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+  table.rowtable tbody tr:hover { background: rgba(255,255,255,.02); }
+
+  .chip {
+    display: inline-block; padding: .12rem .55rem; border-radius: 4px;
+    font-weight: 600; border: 1px solid transparent; line-height: 1.5;
+  }
+  .badge.uncertain {
+    display: inline-block; padding: .12rem .55rem; border-radius: 4px;
+    background: var(--warn-bg); color: var(--warn); border: 1px dashed var(--warn-line);
+    font-size: .85rem;
+  }
+  .hide-chip { font-style: italic; }
+  .marker { color: var(--warn); font-weight: 700; margin-left: .25rem; cursor: help; }
+  .mm-icon { margin-left: .4rem; cursor: help; }
+  .beam { display: inline-block; width: 5px; height: 14px; border-radius: 2px; margin-left: .4rem; vertical-align: middle; cursor: help; }
+  .snd { margin-left: .4rem; }
+  .tiny { font-size: .78rem; }
+  .muted { color: var(--dim); }
+  .quiet { color: var(--dimmer); }
+
+  .loading { display: flex; align-items: center; gap: .6rem; color: var(--dim); padding: 1rem 0; }
+  .spinner {
+    width: 1rem; height: 1rem; border-radius: 50%;
+    border: 2px solid var(--line); border-top-color: var(--accent);
+    animation: fc-spin .8s linear infinite;
+  }
+  @keyframes fc-spin { to { transform: rotate(360deg); } }
+
+  footer.foot { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--dimmer); font-size: .78rem; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="titlebar">
+    <h1>PoE2 Filter Compare</h1>
+    <span class="readonly"><b>Read-only</b> &mdash; this tool never writes, saves, or modifies any filter file</span>
+  </div>
+  <p class="sub">Drop your loot filter and someone else's below. Everything runs locally in this page; nothing is uploaded anywhere and nothing on disk is ever changed.</p>
+</header>
+
+<div class="page">
+
+  <section class="block zones">
+    <label class="zone" id="zoneA" for="fileInputA" aria-label="Load your filter">
+      <input type="file" id="fileInputA" class="visually-hidden" accept=".filter,.txt">
+      <div id="zoneABody">
+        <div class="zone-icon">&#8681;</div>
+        <div class="zone-text">Drop <b>your</b> filter here<br><span class="muted">or click to choose a file</span></div>
+      </div>
+    </label>
+    <label class="zone" id="zoneB" for="fileInputB" aria-label="Load their filter">
+      <input type="file" id="fileInputB" class="visually-hidden" accept=".filter,.txt">
+      <div id="zoneBBody">
+        <div class="zone-icon">&#8681;</div>
+        <div class="zone-text">Drop <b>their</b> filter here<br><span class="muted">or click to choose a file</span></div>
+      </div>
+    </label>
+  </section>
+
+  <section class="block ctxbar">
+    <h2 class="h">Context &mdash; what kind of item is being checked</h2>
+    <div class="ctxrow" id="ctxPrimary"></div>
+    <details class="advanced">
+      <summary>Advanced context (13 more fields &mdash; rarely touched, but each one can change what a filter does)</summary>
+      <div class="ctxgrid" id="ctxAdvanced"></div>
+    </details>
+    <div class="ctxactions">
+      <button type="button" id="btnCompare" class="primary">Compare now</button>
+      <button type="button" id="btnReset">Reset to endgame defaults</button>
+      <span id="ctxStatus" role="status" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <nav class="tabs">
+    <button type="button" id="tabDiff" class="on">Differences</button>
+    <button type="button" id="tabSide">Side by side</button>
+    <button type="button" id="tabStrict">Strictness</button>
+    <button type="button" id="tabRules">Rule diff</button>
+  </nav>
+
+  <div id="banners" class="banners"></div>
+
+  <section id="statsBar" class="statsbar empty"></section>
+  <section id="coverageBar" class="coveragebar"></section>
+
+  <main id="viewOut" class="viewout"></main>
+
+  <footer class="foot">
+    PoE2 Filter Compare &mdash; a local, read-only comparison tool. Engine: <code>tools/engine/*.js</code>. No network requests, no file writes.
+  </footer>
+</div>
+
+<script src="engine/parser.js"></script>
+<script src="engine/itemset.js"></script>
+<script src="engine/evaluator.js"></script>
+<script src="engine/compare.js"></script>
+<script src="engine/rulediff.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // ------------------------------------------------------------------
+  // Context field metadata. Values default straight from FC.DEFAULT_CONTEXT
+  // (evaluator.js) so there is exactly one source of truth for the 20
+  // context fields the engine understands -- adding a field there and here
+  // is the only place that ever needs updating.
+  // ------------------------------------------------------------------
+  var CTX_FIELDS = [
+    { id: 'ctxAreaLevel',           key: 'areaLevel',            label: 'Area level',             type: 'int',    group: 'primary' },
+    { id: 'ctxItemLevel',           key: 'itemLevel',             label: 'Item level',              type: 'int',    group: 'primary' },
+    { id: 'ctxRarity',              key: 'rarity',                 label: 'Rarity',                  type: 'rarity', group: 'primary' },
+    { id: 'ctxQuality',             key: 'quality',                label: 'Quality',                 type: 'int',    group: 'primary' },
+    { id: 'ctxSockets',             key: 'sockets',                label: 'Sockets',                 type: 'int',    group: 'primary' },
+    { id: 'ctxStackSize',           key: 'stackSize',              label: 'Stack size',              type: 'int',    group: 'primary' },
+    { id: 'ctxCorrupted',           key: 'corrupted',              label: 'Corrupted',               type: 'bool',   group: 'primary' },
+
+    { id: 'ctxTwiceCorrupted',      key: 'twiceCorrupted',         label: 'Twice corrupted',         type: 'bool', group: 'adv' },
+    { id: 'ctxMirrored',            key: 'mirrored',               label: 'Mirrored',                type: 'bool', group: 'adv' },
+    { id: 'ctxIdentified',          key: 'identified',             label: 'Identified',              type: 'bool', group: 'adv' },
+    { id: 'ctxEnchanted',           key: 'enchanted',              label: 'Enchanted',               type: 'bool', group: 'adv' },
+    { id: 'ctxWaystoneTier',        key: 'waystoneTier',           label: 'Waystone tier',           type: 'int',  group: 'adv' },
+    { id: 'ctxAlwaysShow',          key: 'alwaysShow',             label: 'AlwaysShow',              type: 'bool', group: 'adv' },
+    { id: 'ctxUnidentifiedItemTier',key: 'unidentifiedItemTier',   label: 'Unidentified item tier',  type: 'int',  group: 'adv' },
+    { id: 'ctxGemLevel',            key: 'gemLevel',                label: 'Gem level',               type: 'int',  group: 'adv' },
+    { id: 'ctxDropLevel',           key: 'dropLevel',               label: 'Drop level',              type: 'int',  group: 'adv' },
+    { id: 'ctxWidth',               key: 'width',                   label: 'Width',                   type: 'int',  group: 'adv' },
+    { id: 'ctxHeight',              key: 'height',                  label: 'Height',                  type: 'int',  group: 'adv' },
+    { id: 'ctxIsVaalUnique',        key: 'isVaalUnique',            label: 'Is Vaal unique',          type: 'bool', group: 'adv' },
+    { id: 'ctxHasVaalUniqueMod',    key: 'hasVaalUniqueMod',        label: 'Has Vaal unique mod',     type: 'bool', group: 'adv' }
+  ];
+
+  var TABS = [
+    { id: 'tabDiff',   view: 'diff' },
+    { id: 'tabSide',   view: 'side' },
+    { id: 'tabStrict', view: 'strict' },
+    { id: 'tabRules',  view: 'rules' }
+  ];
+
+  var NAMED_COLOR = {
+    Red: '#e0463b', Green: '#4caf50', Blue: '#4a90e2', Brown: '#8b5a2b',
+    Yellow: '#f4d03f', Cyan: '#26c6da', Grey: '#9aa0a6', Gray: '#9aa0a6',
+    Orange: '#f39c12', Pink: '#f06292', Purple: '#9b59b6', White: '#f5f5f5',
+    Black: '#2b2b2b'
+  };
+  var SHAPE_GLYPH = {
+    Circle: '●', Diamond: '◆', Hexagon: '⬢', Square: '■',
+    Star: '★', Triangle: '▲', Cross: '✚', Moon: '☾',
+    Kite: '◈', Pentagon: '⬟', Raindrop: '▽', UpsideDownHouse: '⌂'
+  };
+  var DEBOUNCE_MS = 400;
+
+  var state = {
+    A: null, B: null, view: 'diff',
+    result: null, coverage: null, ruleDiff: null,
+    comparing: false, timer: null, fatalError: null
+  };
+
+  // ---- tiny helpers -------------------------------------------------
+
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function cssColor(arr, fallback) {
+    if (!arr || !arr.length) return fallback;
+    var r = arr[0], g = arr[1], b = arr[2];
+    var a = arr.length > 3 ? arr[3] : 255;
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + (a / 255).toFixed(3) + ')';
+  }
+
+  // Maps the game's 18-45 SetFontSize range onto a readable ~10-28px UI
+  // range. Relative only -- explicitly not meant to be pixel-accurate
+  // (see the design doc: "approximate is fine").
+  function fontPx(fontSize) {
+    var fs = fontSize || 32;
+    var px = 11 + (fs - 18) * (17 / 27);
+    if (px < 10) px = 10;
+    if (px > 28) px = 28;
+    return px.toFixed(1);
+  }
+
+  function statTile(n, label, cls) {
+    return '<div class="tile' + (cls ? ' ' + cls : '') + '"><b>' + n + '</b><span>' + esc(label) + '</span></div>';
+  }
+
+  // ---- style rendering ------------------------------------------------
+
+  function renderMinimapIcon(icon) {
+    if (!icon) return '';
+    var color = NAMED_COLOR[icon.color] || '#888';
+    var glyph = SHAPE_GLYPH[icon.shape] || '●';
+    var sizePx = icon.size === 0 ? 16 : (icon.size === 1 ? 13 : 10);
+    return '<span class="mm-icon" style="color:' + color + ';font-size:' + sizePx + 'px" title="Minimap icon: ' +
+      esc(icon.color) + ' ' + esc(icon.shape) + ', size ' + icon.size + '">' + glyph + '</span>';
+  }
+
+  function styleUncertainMark(outcome) {
+    if (!outcome || !outcome.styleUncertain) return '';
+    return '<span class="marker" title="Styling not fully pinned: an ambiguous rule on the way to this decision may or may not really apply. This is flagged, never overstated.">±</span>';
+  }
+
+  function renderOutcomeChip(item, outcome) {
+    if (!outcome) return '<span class="muted">n/a</span>';
+    if (outcome.visibility === 'uncertain') {
+      var reasons = [];
+      var seen = {};
+      (outcome.uncertainBecause || []).forEach(function (c) {
+        if (!seen[c.keyword]) { seen[c.keyword] = true; reasons.push(c.keyword); }
+      });
+      var why = reasons.length ? reasons.join(', ') : (item && item.isPattern ? 'BaseType pattern ambiguity' : 'an undecidable condition');
+      return '<span class="badge uncertain" title="Depends on: ' + esc(why) + '">uncertain</span>';
+    }
+    if (outcome.visibility === 'hide') {
+      return '<span class="muted hide-chip">hidden</span>' + styleUncertainMark(outcome);
+    }
+    var s = outcome.style || {};
+    var text = cssColor(s.textColor, 'rgb(200,200,200)');
+    var bg = cssColor(s.bgColor, 'transparent');
+    var border = s.borderColor ? cssColor(s.borderColor, 'transparent') : 'rgba(255,255,255,.15)';
+    var px = fontPx(s.fontSize);
+    var label = item && item.name ? item.name : 'item';
+    var extras = [];
+    if (s.minimapIcon) extras.push(renderMinimapIcon(s.minimapIcon));
+    if (s.beam) {
+      var beamColor = NAMED_COLOR[s.beam.color] || '#888';
+      extras.push('<span class="beam" style="background:' + beamColor + '" title="Beam: ' + esc(s.beam.color) + (s.beam.temp ? ' (temporary)' : '') + '"></span>');
+    }
+    if (s.sound) extras.push('<span class="muted tiny snd" title="Custom alert sound">♪ ' + esc(s.sound.file) + '</span>');
+    if (s.builtinSound) extras.push('<span class="muted tiny snd" title="Built-in alert sound">♪ #' + esc(s.builtinSound.id) + '</span>');
+    if (s.disableDropSound) extras.push('<span class="muted tiny">(drop sound off)</span>');
+    return '<span class="chip" style="color:' + text + ';background:' + bg + ';border-color:' + border + ';font-size:' + px + 'px">' +
+      esc(label) + '</span>' + styleUncertainMark(outcome) + (extras.length ? ' ' + extras.join(' ') : '');
+  }
+
+  function decidedInfo(outcome) {
+    if (!outcome || !outcome.decidedBy) return '';
+    var b = outcome.decidedBy;
+    var tag = (b.tag && b.tag.type) ? (' ' + esc(b.tag.type) + (b.tag.tier ? '/' + esc(b.tag.tier) : '')) : '';
+    return '<div class="tiny muted">decided by L' + b.line + tag + '</div>';
+  }
+
+  function styleDiffSummary(a, b) {
+    a = a || {}; b = b || {};
+    var out = [];
+    if (JSON.stringify(a.textColor) !== JSON.stringify(b.textColor)) out.push('text color');
+    if (JSON.stringify(a.bgColor) !== JSON.stringify(b.bgColor)) out.push('background');
+    if (JSON.stringify(a.borderColor) !== JSON.stringify(b.borderColor)) out.push('border');
+    if ((a.fontSize || 32) !== (b.fontSize || 32)) out.push('font size');
+    if (JSON.stringify(a.minimapIcon) !== JSON.stringify(b.minimapIcon)) out.push('minimap icon');
+    if (JSON.stringify(a.beam) !== JSON.stringify(b.beam)) out.push('beam');
+    if (JSON.stringify(a.sound) !== JSON.stringify(b.sound) || JSON.stringify(a.builtinSound) !== JSON.stringify(b.builtinSound)) out.push('sound');
+    if (!!a.disableDropSound !== !!b.disableDropSound) out.push('drop sound');
+    return out;
+  }
+
+  // ---- context bar ----------------------------------------------------
+
+  function fieldHtml(f) {
+    var def = FC.DEFAULT_CONTEXT[f.key];
+    if (f.type === 'bool') {
+      return '<label class="ctxfield bool" for="' + f.id + '"><input type="checkbox" id="' + f.id + '"' +
+        (def ? ' checked' : '') + '><span>' + esc(f.label) + '</span></label>';
+    }
+    if (f.type === 'rarity') {
+      var opts = ['Normal', 'Magic', 'Rare', 'Unique'].map(function (o) {
+        return '<option value="' + o + '"' + (o === def ? ' selected' : '') + '>' + o + '</option>';
+      }).join('');
+      return '<label class="ctxfield" for="' + f.id + '"><span>' + esc(f.label) + '</span><select id="' + f.id + '">' + opts + '</select></label>';
+    }
+    return '<label class="ctxfield" for="' + f.id + '"><span>' + esc(f.label) + '</span><input type="number" min="0" step="1" id="' + f.id + '" value="' + def + '"></label>';
+  }
+
+  function buildCtxBar() {
+    var primary = CTX_FIELDS.filter(function (f) { return f.group === 'primary'; });
+    var adv = CTX_FIELDS.filter(function (f) { return f.group === 'adv'; });
+    document.getElementById('ctxPrimary').innerHTML = primary.map(fieldHtml).join('');
+    document.getElementById('ctxAdvanced').innerHTML = adv.map(fieldHtml).join('');
+    CTX_FIELDS.forEach(function (f) {
+      var el = document.getElementById(f.id);
+      var evt = f.type === 'int' ? 'input' : 'change';
+      el.addEventListener(evt, function () { scheduleCompare(); });
+    });
+  }
+
+  function readCtx() {
+    var ctx = {};
+    CTX_FIELDS.forEach(function (f) {
+      var el = document.getElementById(f.id);
+      if (f.type === 'bool') ctx[f.key] = !!el.checked;
+      else if (f.type === 'rarity') ctx[f.key] = el.value;
+      else {
+        var n = Number(el.value);
+        ctx[f.key] = isNaN(n) ? 0 : n;
+      }
+    });
+    return ctx;
+  }
+
+  function resetCtx() {
+    CTX_FIELDS.forEach(function (f) {
+      var el = document.getElementById(f.id);
+      var def = FC.DEFAULT_CONTEXT[f.key];
+      if (f.type === 'bool') el.checked = !!def; else el.value = String(def);
+    });
+    scheduleCompare(0);
+  }
+
+  // ---- file loading ----------------------------------------------------
+
+  function loadFile(file, slot) {
+    if (!file) return;
+    file.text().then(function (text) {
+      var parsed = FC.parseFilter(text);
+      var activeCount = parsed.blocks.filter(function (b) { return b.enabled; }).length;
+      state[slot] = {
+        name: file.name,
+        text: text,
+        blocks: parsed.blocks,
+        unparsed: parsed.unparsed,
+        ambiguousDisabled: parsed.ambiguousDisabled,
+        activeCount: activeCount,
+        totalCount: parsed.blocks.length,
+        looksLikeFilter: parsed.blocks.length > 0
+      };
+      renderZone(slot);
+      state.result = null; state.coverage = null; state.ruleDiff = null;
+      if (state.A && state.B) scheduleCompare(0); else renderAll();
+    }).catch(function (err) {
+      state[slot] = { name: file.name, error: String((err && err.message) || err), looksLikeFilter: false };
+      renderZone(slot);
+      state.result = null; state.coverage = null; state.ruleDiff = null;
+      renderAll();
+    });
+  }
+
+  function wireZone(zoneId, inputId, slot) {
+    var zone = document.getElementById(zoneId);
+    var input = document.getElementById(inputId);
+    zone.addEventListener('dragover', function (e) { e.preventDefault(); zone.classList.add('dragover'); });
+    zone.addEventListener('dragleave', function () { zone.classList.remove('dragover'); });
+    zone.addEventListener('drop', function (e) {
+      e.preventDefault();
+      zone.classList.remove('dragover');
+      var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      loadFile(file, slot);
+    });
+    input.addEventListener('change', function () {
+      var file = input.files && input.files[0];
+      loadFile(file, slot);
+    });
+  }
+
+  function zonePlaceholder(slot) {
+    var who = slot === 'A' ? 'your' : 'their';
+    return '<div class="zone-icon">&#8681;</div><div class="zone-text">Drop <b>' + who +
+      '</b> filter here<br><span class="muted">or click to choose a file</span></div>';
+  }
+
+  function renderZone(slot) {
+    var f = state[slot];
+    var body = document.getElementById(slot === 'A' ? 'zoneABody' : 'zoneBBody');
+    var zone = document.getElementById(slot === 'A' ? 'zoneA' : 'zoneB');
+    if (!f) {
+      body.innerHTML = zonePlaceholder(slot);
+      zone.classList.remove('filled', 'invalid');
+      return;
+    }
+    if (f.error) {
+      body.innerHTML = '<div class="zone-name">' + esc(f.name) + '</div><div class="zone-warn">Could not read this file: ' + esc(f.error) + '</div>';
+      zone.classList.add('invalid'); zone.classList.remove('filled');
+      return;
+    }
+    if (!f.looksLikeFilter) {
+      body.innerHTML = '<div class="zone-name">' + esc(f.name) + '</div><div class="zone-warn">This does not look like a filter &mdash; no Show/Hide blocks were found.</div>';
+      zone.classList.add('invalid'); zone.classList.remove('filled');
+      return;
+    }
+    body.innerHTML = '<div class="zone-name">' + esc(f.name) + '</div><div class="zone-meta">' +
+      f.activeCount + ' active rule' + (f.activeCount === 1 ? '' : 's') +
+      ' <span class="muted">(' + f.totalCount + ' total, ' + (f.totalCount - f.activeCount) + ' disabled)</span></div>' +
+      '<div class="zone-swap muted">Click or drop to replace</div>';
+    zone.classList.add('filled'); zone.classList.remove('invalid');
+  }
+
+  // ---- comparison scheduling -------------------------------------------
+
+  function setStatus(text) {
+    var el = document.getElementById('ctxStatus');
+    if (el) el.textContent = text;
+  }
+
+  function scheduleCompare(delay) {
+    if (delay === undefined) delay = DEBOUNCE_MS;
+    if (!state.A || !state.B) { renderAll(); return; }
+    setStatus(delay ? 'Context changed — recomparing shortly…' : 'Comparing…');
+    clearTimeout(state.timer);
+    state.timer = setTimeout(runCompare, delay);
+  }
+
+  // A full pass over the real filter measures ~2.2s (see progress.md) --
+  // never block the UI thread without feedback. runCompare flips on the
+  // "comparing" state and repaints BEFORE the expensive FC.compare call,
+  // by deferring that call one tick via setTimeout(fn, 0): the browser
+  // gets a chance to paint the loading state first.
+  function runCompare() {
+    if (!state.A || !state.B) return;
+    if (!state.A.looksLikeFilter || !state.B.looksLikeFilter) { renderAll(); return; }
+    state.comparing = true;
+    state.fatalError = null;
+    setStatus('Comparing…');
+    renderAll();
+    setTimeout(function () {
+      try {
+        var ctx = readCtx();
+        // Identical file dropped into both zones is not a literal `===`
+        // self-compare by default (parseFilter runs twice, once per drop),
+        // even though the content is the same. The engine's own designed
+        // optimization (compare.js: "the one narrow OPTIMIZATION is a
+        // literal self-comparison") only fires on reference equality, and
+        // is what suppresses residual per-pattern-item ambiguity as a
+        // proven non-difference. Detecting byte-identical input here and
+        // reusing one blocks array for both sides is what makes "compare a
+        // filter against itself" behave exactly like the acceptance test
+        // expects (zero differences, zero uncertain) instead of leaving a
+        // handful of pattern items honestly-but-needlessly uncertain.
+        var blocksA = state.A.blocks;
+        var blocksB = (state.A.text === state.B.text) ? blocksA : state.B.blocks;
+        var derived = FC.deriveItemSet([blocksA, blocksB]);
+        var result = FC.compare(blocksA, blocksB, derived.items, ctx);
+        var ruleDiff = FC.ruleDiff(blocksA, blocksB);
+        state.result = result;
+        state.coverage = derived.coverage;
+        state.ruleDiff = ruleDiff;
+        state.comparing = false;
+        setStatus('Up to date');
+      } catch (err) {
+        state.comparing = false;
+        state.result = null; state.coverage = null; state.ruleDiff = null;
+        state.fatalError = String((err && err.stack) || err);
+        setStatus('Error — see below');
+      }
+      renderAll();
+    }, 0);
+  }
+
+  // ---- rendering: persistent chrome (banners / uncertain / coverage) ----
+
+  function unparsedListHtml(slot, label) {
+    var f = state[slot];
+    if (!f || !f.looksLikeFilter || !f.unparsed.length) return '';
+    return '<p class="tiny">' + esc(label) + ':</p><ul class="tiny">' + f.unparsed.map(function (u) {
+      return '<li>L' + u.line + ': <code>' + esc(u.text) + '</code></li>';
+    }).join('') + '</ul>';
+  }
+
+  function ambigListHtml(slot, label) {
+    var f = state[slot];
+    if (!f || !f.looksLikeFilter || !f.ambiguousDisabled.length) return '';
+    return '<p class="tiny">' + esc(label) + ':</p><ul class="tiny">' + f.ambiguousDisabled.map(function (u) {
+      return '<li>L' + u.line + ': <code>' + esc(u.text) + '</code></li>';
+    }).join('') + '</ul>';
+  }
+
+  function renderBanners() {
+    var el = document.getElementById('banners');
+    var html = '';
+    if (state.fatalError) {
+      html += '<div class="banner error"><b>Internal error while comparing:</b> ' + esc(state.fatalError) + '</div>';
+    }
+    ['A', 'B'].forEach(function (slot) {
+      var f = state[slot];
+      var who = slot === 'A' ? 'Your' : 'Their';
+      if (f && f.error) html += '<div class="banner error">' + who + ' file could not be read: ' + esc(f.error) + '</div>';
+      else if (f && !f.looksLikeFilter) html += '<div class="banner error">' + who + ' file has no Show/Hide blocks — this does not look like a filter.</div>';
+    });
+    var unparsedTotal = (state.A && state.A.looksLikeFilter ? state.A.unparsed.length : 0) +
+                        (state.B && state.B.looksLikeFilter ? state.B.unparsed.length : 0);
+    if (unparsedTotal > 0) {
+      html += '<details class="banner warn"><summary>' + unparsedTotal +
+        ' lines not understood — results may be incomplete</summary>' +
+        unparsedListHtml('A', 'Yours') + unparsedListHtml('B', 'Theirs') + '</details>';
+    }
+    var ambigTotal = (state.A && state.A.looksLikeFilter ? state.A.ambiguousDisabled.length : 0) +
+                     (state.B && state.B.looksLikeFilter ? state.B.ambiguousDisabled.length : 0);
+    if (ambigTotal > 0) {
+      html += '<details class="banner quiet"><summary>' + ambigTotal +
+        ' ambiguous line(s) inside disabled blocks (expected — not shown as errors)</summary>' +
+        ambigListHtml('A', 'Yours') + ambigListHtml('B', 'Theirs') + '</details>';
+    }
+    if (state.A && state.B && state.A.looksLikeFilter && state.B.looksLikeFilter && state.A.text === state.B.text) {
+      html += '<div class="banner quiet">Both files have byte-identical contents — this is a self-comparison.</div>';
+    }
+    el.innerHTML = html;
+  }
+
+  // The uncertain count is a core design commitment: it is rendered here,
+  // above the view tabs, so it is visible no matter which of the four
+  // views is currently selected -- never tucked away inside one tab.
+  function renderStatsBar() {
+    var el = document.getElementById('statsBar');
+    if (!state.result) {
+      el.className = 'statsbar empty';
+      el.innerHTML = '';
+      return;
+    }
+    el.className = 'statsbar' + (state.comparing ? ' stale' : '');
+    var b = state.result.buckets, t = state.result.totals;
+    el.innerHTML =
+      '<div class="stattiles">' +
+        statTile(b.onlyTheirsShows.length, 'They show, you hide') +
+        statTile(b.onlyMineShows.length, 'You show, they hide') +
+        statTile(b.bothShowDiffer.length, 'Styled differently') +
+        statTile(t.uncertain, 'Uncertain', 'tile-uncertain') +
+      '</div>' +
+      '<p class="uncertain-note">Uncertain means a rule depends on something this tool cannot know about the item ' +
+      '— its mods, or its class — so the comparison is not claimed. Uncertain rows are never counted as a difference in either direction.' +
+      (state.comparing ? ' <em>Recomparing with the new context now…</em>' : '') + '</p>';
+  }
+
+  function renderCoverageBar() {
+    var el = document.getElementById('coverageBar');
+    if (!state.coverage) { el.innerHTML = ''; return; }
+    var c = state.coverage;
+    el.innerHTML = '<p>Item set: <b>' + c.total + '</b> items derived from both filters’ BaseType conditions &mdash; ' +
+      c.singleCandidate + ' with a single class candidate, ' + c.multiCandidate + ' with multiple candidates, ' +
+      c.noCandidate + ' with none, ' + c.patterns + ' substring patterns (' + c.patternsUnexpanded + ' unexpanded).</p>';
+  }
+
+  // ---- rendering: the four views ---------------------------------------
+
+  function diffTable(rows) {
+    var body = rows.map(function (row) {
+      return '<tr><td>' + esc(row.item.name) + (row.item.isPattern ? ' <span class="tiny muted">(pattern)</span>' : '') + '</td>' +
+        '<td>' + renderOutcomeChip(row.item, row.a) + decidedInfo(row.a) + '</td>' +
+        '<td>' + renderOutcomeChip(row.item, row.b) + decidedInfo(row.b) + '</td></tr>';
+    }).join('');
+    return '<table class="rowtable"><thead><tr><th>Item</th><th>Yours</th><th>Theirs</th></tr></thead><tbody>' + body + '</tbody></table>';
+  }
+
+  function renderDiffView() {
+    var r = state.result;
+    var theirs = r.buckets.onlyTheirsShows, mine = r.buckets.onlyMineShows;
+    var html = '<div class="subhead">They show, you hide (' + theirs.length + ')</div>';
+    html += theirs.length ? diffTable(theirs) : '<p class="muted">No items — nothing they show that you hide.</p>';
+    html += '<div class="subhead">You show, they hide (' + mine.length + ')</div>';
+    html += mine.length ? diffTable(mine) : '<p class="muted">No items — nothing you show that they hide.</p>';
+    return html;
+  }
+
+  function renderSideView() {
+    var rows = state.result.buckets.bothShowDiffer;
+    if (!rows.length) return '<p class="muted">No items are shown by both filters with different styling.</p>';
+    var body = rows.map(function (row) {
+      var diffs = styleDiffSummary(row.a.style, row.b.style);
+      return '<tr><td>' + esc(row.item.name) + (row.item.isPattern ? ' <span class="tiny muted">(pattern)</span>' : '') + '</td>' +
+        '<td>' + renderOutcomeChip(row.item, row.a) + decidedInfo(row.a) + '</td>' +
+        '<td>' + renderOutcomeChip(row.item, row.b) + decidedInfo(row.b) + '</td>' +
+        '<td class="tiny muted">' + esc(diffs.join(', ')) + '</td></tr>';
+    }).join('');
+    return '<table class="rowtable"><thead><tr><th>Item</th><th>Yours</th><th>Theirs</th><th>Differs in</th></tr></thead><tbody>' + body + '</tbody></table>';
+  }
+
+  function bucketRow(name, n, meaning) {
+    return '<tr><td>' + esc(name) + '</td><td>' + n + '</td><td class="muted">' + esc(meaning) + '</td></tr>';
+  }
+
+  function renderStrictView() {
+    var r = state.result, t = r.totals, b = r.buckets;
+    return (
+      '<div class="stattiles">' +
+        statTile(t.mineShown, 'Yours shows') +
+        statTile(t.theirsShown, 'Theirs shows') +
+        statTile(t.uncertain, 'Uncertain', 'tile-uncertain') +
+        statTile(t.total, 'Total derived items') +
+      '</div>' +
+      '<table class="rowtable"><thead><tr><th>Bucket</th><th>Count</th><th>Meaning</th></tr></thead><tbody>' +
+        bucketRow('Only theirs shows', b.onlyTheirsShows.length, 'They show it, you hide it.') +
+        bucketRow('Only yours shows', b.onlyMineShows.length, 'You show it, they hide it.') +
+        bucketRow('Both show, styled differently', b.bothShowDiffer.length, 'Both filters show it, but color, size, icon or sound differ.') +
+        bucketRow('Both show, same styling', b.bothShowSame.length, 'Both filters treat it identically.') +
+        bucketRow('Both hide', b.bothHide.length, 'Neither filter shows it.') +
+        bucketRow('Uncertain', b.uncertain.length, 'Cannot be decided from a base name alone under this context.') +
+      '</tbody></table>' +
+      '<p class="tiny muted">Diagnostics: ' + r.worldClassCount + ' distinct class string(s) pooled from both filters, ' +
+        r.worldsEvaluated + ' after de-duplication, ' + r.hasExplicitModFactCount + ' distinct HasExplicitMod fact(s), ' +
+        r.boundExceededItems + ' item(s) exceeded the per-item enumeration bound.</p>'
+    );
+  }
+
+  function blockCell(b) {
+    if (!b) return '<span class="muted">—</span>';
+    return 'L' + b.line + ' <span class="muted">(' + (b.enabled ? b.kind : '#' + b.kind) + ')</span>';
+  }
+
+  function renderRulesView() {
+    var d = state.ruleDiff;
+    if (!d) return '<p class="muted">Compare first.</p>';
+    if (!d.available) return '<div class="banner">' + esc(d.reason) + '</div>';
+    var rows = [].concat(
+      d.changed.map(function (x) { return { key: x.key, status: 'changed', mine: x.mine, theirs: x.theirs }; }),
+      d.added.map(function (x) { return { key: x.key, status: 'only theirs', theirs: x.block }; }),
+      d.removed.map(function (x) { return { key: x.key, status: 'only yours', mine: x.block }; })
+    );
+    var html = '<div class="stattiles">' +
+      statTile(d.changed.length, 'Changed') +
+      statTile(d.added.length, 'Only theirs') +
+      statTile(d.removed.length, 'Only yours') +
+      '</div>';
+    if (d.duplicateKeys && d.duplicateKeys.length) {
+      html += '<details class="banner quiet"><summary>' + d.duplicateKeys.length +
+        ' tag key(s) used more than once on one side (reported, not collapsed)</summary><ul class="tiny">' +
+        d.duplicateKeys.map(function (k) {
+          return '<li><code>' + esc(k.key) + '</code> — yours: ' + k.mineCount + ', theirs: ' + k.theirsCount + '</li>';
+        }).join('') + '</ul></details>';
+    }
+    if (!rows.length) { html += '<p class="muted">No tagged-rule changes between the two filters.</p>'; return html; }
+    html += '<table class="rowtable"><thead><tr><th>Tag</th><th>Status</th><th>Yours</th><th>Theirs</th></tr></thead><tbody>' +
+      rows.map(function (row) {
+        return '<tr><td><code>' + esc(row.key) + '</code></td><td>' + esc(row.status) + '</td>' +
+          '<td>' + blockCell(row.mine) + '</td><td>' + blockCell(row.theirs) + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    return html;
+  }
+
+  function renderView() {
+    var el = document.getElementById('viewOut');
+    if (!state.A || !state.B) {
+      el.innerHTML = '<p class="muted">Drop (or choose) both your filter and theirs above to begin. This tool only reads them &mdash; nothing is ever written back.</p>';
+      return;
+    }
+    if (!state.A.looksLikeFilter || !state.B.looksLikeFilter) {
+      el.innerHTML = '<p class="muted">Fix the file(s) flagged above, then load them again.</p>';
+      return;
+    }
+    if (state.fatalError) {
+      el.innerHTML = '<p class="muted">Comparison did not complete. See the error above.</p>';
+      return;
+    }
+    if (state.comparing && !state.result) {
+      el.innerHTML = '<div class="loading"><span class="spinner" aria-hidden="true"></span> Comparing — this can take a couple of seconds on a full-size filter…</div>';
+      return;
+    }
+    if (!state.result) {
+      el.innerHTML = '<p class="muted">Click <b>Compare now</b> to run the comparison.</p>';
+      return;
+    }
+    var body;
+    if (state.view === 'diff') body = renderDiffView();
+    else if (state.view === 'side') body = renderSideView();
+    else if (state.view === 'strict') body = renderStrictView();
+    else body = renderRulesView();
+    el.innerHTML = body;
+  }
+
+  function renderAll() {
+    renderBanners();
+    renderStatsBar();
+    renderCoverageBar();
+    renderView();
+  }
+
+  // ---- wiring / init ----------------------------------------------------
+
+  function wireTabs() {
+    TABS.forEach(function (t) {
+      document.getElementById(t.id).addEventListener('click', function () {
+        state.view = t.view;
+        TABS.forEach(function (o) {
+          document.getElementById(o.id).classList.toggle('on', o.view === t.view);
+        });
+        renderView();
+      });
+    });
+  }
+
+  function init() {
+    buildCtxBar();
+    wireTabs();
+    wireZone('zoneA', 'fileInputA', 'A');
+    wireZone('zoneB', 'fileInputB', 'B');
+    document.getElementById('btnReset').addEventListener('click', resetCtx);
+    document.getElementById('btnCompare').addEventListener('click', function () {
+      clearTimeout(state.timer);
+      runCompare();
+    });
+    setStatus('Waiting for both filters…');
+    renderAll();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
