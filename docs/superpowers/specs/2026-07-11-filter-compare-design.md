@@ -108,9 +108,25 @@ This never asserts a class the filters do not support. It merely stops discardin
 
 ### 3. Context
 
-User-settable, because visibility is meaningless without it: `AreaLevel`, `ItemLevel`, `Rarity`, `Quality`, `Sockets`, `StackSize`, `Corrupted`.
+User-settable, because visibility is meaningless without it:
 
-Default preset: endgame (area 80, ilvl 80, quality 0, sockets 0, stack 1, not corrupted).
+`areaLevel`, `itemLevel`, `rarity`, `quality`, `sockets`, `stackSize`, `corrupted`, `twiceCorrupted`, `mirrored`, `identified`, `enchanted`, `waystoneTier`.
+
+Default preset: endgame — area 80, ilvl 80, Rare, quality 0, sockets 0, stack 1, not corrupted, not twice-corrupted, not mirrored, identified, not enchanted, waystoneTier 0 (not a waystone).
+
+**The boolean item-states are context, not unknowns — this is load-bearing.** Marking them undecidable was measured to destroy the tool: 1117 of 1170 items (95.5%) came back `uncertain`. The cause is a single early rule —
+
+```
+Show # $tier->twicecorruptedrare
+	TwiceCorrupted True
+	Rarity Rare            <- no BaseType, no Class: applies to EVERY Rare item
+```
+
+— which, with `TwiceCorrupted` undecidable, "might match" every Rare item and poisons the entire evaluation before any real rule is reached. But it is not genuinely unknown: the context already pins `corrupted: false`, and an uncorrupted item cannot be twice-corrupted.
+
+So these are pinned by context, and the engine enforces the implication `corrupted === false ⇒ twiceCorrupted === false`.
+
+**Genuinely undecidable** (no data can settle them from a base name): `HasExplicitMod`, `UnidentifiedItemTier`, `GemLevel`, `DropLevel`, `IsVaalUnique`, `HasVaalUniqueMod`, `Height`, `Width`, `BaseArmour`, `BaseEvasion`, `BaseEnergyShield`. These remain `unknown` → `uncertain`. They appear in far fewer blocks, and mostly on narrow item types.
 
 This matters concretely: `0.5/POE2_0_0_5.filter` hides *all* Rare gear at `AreaLevel >= 65` (L2251) and all Normal/Magic gear likewise (L1912). The same item is shown while levelling and hidden in maps. A tool without a context knob would be wrong half the time.
 
