@@ -1,0 +1,18 @@
+{
+  "name": "poe2-filters-xemoe",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Dev toolchain for the PoE2 loot-filter comparison engine. The browser tool itself needs NOTHING installed -- it loads the committed tools/engine.bundle.js as a classic script.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "verify:bundle": "node scripts/verify-bundle.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
