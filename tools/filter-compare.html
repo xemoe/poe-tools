@@ -247,15 +247,14 @@
   <main id="viewOut" class="viewout"></main>
 
   <footer class="foot">
-    PoE2 Filter Compare &mdash; a local, read-only comparison tool. Engine: <code>tools/engine/*.js</code>. No network requests, no file writes.
+    PoE2 Filter Compare &mdash; a local, read-only comparison tool. Engine: <code>tools/engine.bundle.js</code> (built from <code>src/engine/*.ts</code>). No network requests, no file writes.
   </footer>
 </div>
 
-<script src="engine/parser.js"></script>
-<script src="engine/itemset.js"></script>
-<script src="engine/evaluator.js"></script>
-<script src="engine/compare.js"></script>
-<script src="engine/rulediff.js"></script>
+<!-- The engine, bundled from src/engine/*.ts by `npm run build`. A CLASSIC script, not
+     a module: type="module" fails on file://, and this page must keep opening by
+     double-click with nothing installed. `npm run verify:bundle` fails if it is stale. -->
+<script src="engine.bundle.js"></script>
 <script>
 (function () {
   'use strict';

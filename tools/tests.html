@@ -1,56 +1,148 @@
-<!-- tools/tests.html -->
-<!doctype html><meta charset="utf-8"><title>filter-compare tests</title>
+<!-- tools/tests.html -- SMOKE TEST OF THE SHIPPED ARTIFACT.
+     This is NOT the test suite. The suite lives in tests/ and runs under vitest
+     (`npm test`, 130 tests) against the TypeScript SOURCE.
+     Nothing but a real browser can test the BUNDLE -- and the bundle is what the user
+     actually double-clicks. So this page proves the thing that ships works where it
+     ships: engine.bundle.js loads as a classic script off file://, exposes the global
+     FC, and passes the acceptance test on the real filter. -->
+<!doctype html><meta charset="utf-8"><title>filter-compare bundle smoke test</title>
 <style>
  body{font:14px/1.5 system-ui;margin:2rem;max-width:60rem}
  .pass{color:#0a0}.fail{color:#c00}
  li{font-family:ui-monospace,monospace}
  #drop{border:2px dashed #999;padding:2rem;text-align:center;margin:1rem 0}
+ .note{color:#555;background:#f6f6f6;border-left:3px solid #bbb;padding:.6rem .9rem;margin:1rem 0}
 </style>
-<h1>filter-compare tests</h1>
-<h2>Unit tests</h2><ul id="units"></ul>
-<h2>Golden tests <small>(against your real filter)</small></h2>
-<div id="drop">Drop <code>0.5/POE2_0_0_5.filter</code> here to run golden tests</div>
-<ul id="goldens"></ul>
+<h1>filter-compare &mdash; bundle smoke test</h1>
 
-<script src="engine/testkit.js"></script>
-<script src="engine/parser.js"></script>
-<script src="engine/itemset.js"></script>
-<script src="engine/evaluator.js"></script>
-<script src="engine/compare.js"></script>
-<script src="engine/rulediff.js"></script>
-<script src="engine/tests.js"></script>
+<p class="note">
+  The real suite is <code>npm test</code> (130 tests, vitest, run against
+  <code>src/engine/*.ts</code>). This page tests only the <b>shipped artifact</b>:
+  <code>tools/engine.bundle.js</code>, loaded exactly as <code>filter-compare.html</code>
+  loads it &mdash; a classic <code>&lt;script&gt;</code> over <code>file://</code>, no
+  install, no server. If this page is green, the thing the user double-clicks works.
+</p>
+
+<h2>1. The bundle loads and exposes FC</h2>
+<ul id="load"></ul>
+
+<h2>2. The acceptance test, on the real filter</h2>
+<div id="drop">Drop <code>0.5/POE2_0_0_5.filter</code> here</div>
+<ul id="acceptance"></ul>
+
+<script src="engine.bundle.js"></script>
 <script>
- const render = (results, el) => {
-   el.innerHTML = results.map(r =>
-     `<li class="${r.pass ? 'pass' : 'fail'}">${r.pass ? 'PASS' : 'FAIL'} — ${r.name}` +
-     (r.error ? `<br>&nbsp;&nbsp;&nbsp;&nbsp;${r.error}` : '') + `</li>`).join('');
-   const failed = results.filter(r => !r.pass).length;
-   // Reuse the existing summary line if one is already sitting directly before this
-   // list (e.g. from a previous drop) instead of stacking a new one each render.
-   let summary = el.previousElementSibling;
-   if (!summary || !summary.classList.contains('fc-summary')) {
-     el.insertAdjacentHTML('beforebegin', '<p class="fc-summary"></p>');
-     summary = el.previousElementSibling;
-   }
-   summary.innerHTML = `<b>${results.length - failed}/${results.length} passed</b>`;
- };
- FC.runAll(null).then(results => render(results, document.getElementById('units')));
+(function () {
+  'use strict';
 
- const drop = document.getElementById('drop');
- drop.addEventListener('dragover', e => e.preventDefault());
- drop.addEventListener('drop', async e => {
-   e.preventDefault();
-   const file = e.dataTransfer.files && e.dataTransfer.files[0];
-   // Go through render() -- never write a FAIL <li> straight into the list. Doing
-   // that left the PREVIOUS run's "32/32 passed" summary sitting above a failure,
-   // i.e. a test harness reporting green while showing a red row. A harness that
-   // misreports is worse than no harness.
-   if (!file) {
-     render([{ name: 'no file found in the drop payload; drop the .filter file itself', pass: false }],
-            document.getElementById('goldens'));
-     return;
-   }
-   const text = await file.text();
-   render(await FC.runAll(text), document.getElementById('goldens'));
- });
+  var results = [];
+  function check(name, fn) {
+    try { fn(); results.push({ name: name, pass: true }); }
+    catch (e) { results.push({ name: name, pass: false, error: e && e.message ? e.message : String(e) }); }
+  }
+  function eq(actual, expected, what) {
+    var a = JSON.stringify(actual), b = JSON.stringify(expected);
+    if (a !== b) throw new Error((what || 'assert') + ': expected ' + b + ', got ' + a);
+  }
+  // Never write a FAIL row straight into a list without re-rendering its summary: that
+  // once left a stale "32/32 passed" sitting above a red row -- a harness reporting
+  // green while showing a failure is worse than no harness at all.
+  function render(list, el) {
+    el.innerHTML = list.map(function (r) {
+      return '<li class="' + (r.pass ? 'pass' : 'fail') + '">' + (r.pass ? 'PASS' : 'FAIL') + ' &mdash; ' + r.name +
+             (r.error ? '<br>&nbsp;&nbsp;&nbsp;&nbsp;' + r.error : '') + '</li>';
+    }).join('');
+    var failed = list.filter(function (r) { return !r.pass; }).length;
+    var summary = el.previousElementSibling;
+    if (!summary || !summary.classList.contains('fc-summary')) {
+      el.insertAdjacentHTML('beforebegin', '<p class="fc-summary"></p>');
+      summary = el.previousElementSibling;
+    }
+    summary.innerHTML = '<b>' + (list.length - failed) + '/' + list.length + ' passed</b>';
+  }
+
+  // ---- 1. The bundle is really loaded, and the whole FC surface is really there.
+  check('window.FC exists', function () {
+    if (!window.FC) throw new Error('engine.bundle.js did not expose a global FC -- stale or missing bundle? Run `npm run build`.');
+  });
+  ['parseFilter', 'deriveItemSet', 'evaluate', 'compare', 'ruleDiff',
+   'matchCondition', 'hasExplicitModKey', 'baseTypeKey'].forEach(function (fn) {
+    check('FC.' + fn + ' is a function', function () {
+      if (!window.FC || typeof window.FC[fn] !== 'function') throw new Error('missing or not a function');
+    });
+  });
+  check('FC.DEFAULT_CONTEXT is the shared context', function () {
+    if (!FC.DEFAULT_CONTEXT || typeof FC.DEFAULT_CONTEXT.areaLevel !== 'number') throw new Error('missing');
+    eq(Object.keys(FC.DEFAULT_CONTEXT).length, 23, 'context knob count');
+  });
+  check('the engine parses a trivial filter', function () {
+    var r = FC.parseFilter('Show # $type->x $tier->y !s\n\tBaseType == "Gold"\n');
+    eq(r.blocks.length, 1, 'block count');
+    eq(r.blocks[0].tag, { type: 'x', tier: 'y', style: 's' }, 'tag');
+  });
+  render(results, document.getElementById('load'));
+
+  // ---- 2. THE ACCEPTANCE TEST, on the real filter, in a real browser, against the real
+  // shipped bundle. Two SEPARATE parses -- never the same array reference, or the
+  // blocksA === blocksB shortcut answers it and the comparison logic is never exercised.
+  var drop = document.getElementById('drop');
+  var out = document.getElementById('acceptance');
+
+  drop.addEventListener('dragover', function (e) { e.preventDefault(); });
+  drop.addEventListener('drop', function (e) {
+    e.preventDefault();
+    var file = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!file) {
+      render([{ name: 'no file in the drop payload; drop the .filter file itself', pass: false }], out);
+      return;
+    }
+    out.innerHTML = '<li>running…</li>';
+    file.text().then(function (text) {
+      var acc = [];
+      function push(name, fn) {
+        try { fn(); acc.push({ name: name, pass: true }); }
+        catch (err) { acc.push({ name: name, pass: false, error: err && err.message ? err.message : String(err) }); }
+      }
+
+      var parseA, parseA2, items, r;
+
+      push('the real filter parses: 293 active blocks (218 Show / 75 Hide)', function () {
+        parseA = FC.parseFilter(text).blocks;
+        parseA2 = FC.parseFilter(text).blocks;   // separate parse -- DIFFERENT objects
+        if (parseA === parseA2) throw new Error('two parses must never be the same array reference');
+        var active = parseA.filter(function (b) { return b.enabled; });
+        eq(active.length, 293, 'active blocks');
+        eq(active.filter(function (b) { return b.kind === 'Show'; }).length, 218, 'active Show');
+        eq(active.filter(function (b) { return b.kind === 'Hide'; }).length, 75, 'active Hide');
+      });
+
+      push('1170 items derived, 6 of them pattern-items', function () {
+        items = FC.deriveItemSet([parseA, parseA2]).items;
+        eq(items.length, 1170, 'derived items');
+        eq(items.filter(function (i) { return i.isPattern; }).length, 6, 'pattern-items');
+      });
+
+      push('ACCEPTANCE: the real filter vs a SEPARATE PARSE of itself -- zero differences, zero uncertainty', function () {
+        r = FC.compare(parseA, parseA2, items, FC.DEFAULT_CONTEXT);
+        eq(r.buckets.onlyTheirsShows.length, 0, 'onlyTheirsShows');
+        eq(r.buckets.onlyMineShows.length, 0, 'onlyMineShows');
+        eq(r.buckets.bothShowDiffer.length, 0, 'bothShowDiffer');
+        eq(r.buckets.bothHideSoundDiffer.length, 0, 'bothHideSoundDiffer');
+        eq(r.buckets.uncertain.length, 0, 'uncertain');
+        eq(r.boundExceededItems, 0, 'boundExceededItems');
+      });
+
+      push('and the pinned self-comparison split: 388 shown / 220 hidden / 562 visibility-unknowable', function () {
+        eq(r.totals, { mineShown: 388, theirsShown: 388, visibilityUnknowable: 562, uncertain: 0, total: 1170 }, 'totals');
+      });
+
+      push('ACCEPTANCE: the rule diff of the real filter against itself is empty', function () {
+        var d = FC.ruleDiff(parseA, parseA2);
+        eq([d.available, d.added.length, d.removed.length, d.changed.length], [true, 0, 0, 0], 'rule diff');
+      });
+
+      render(acc, out);
+    });
+  });
+})();
 </script>

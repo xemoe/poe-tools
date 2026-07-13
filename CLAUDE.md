@@ -11,9 +11,12 @@ read-only browser app for comparing two filters — it never writes to a `.filte
 | `0.5/POE2_0_0_5.filter` | The filter. 5172 lines, CRLF, no BOM. |
 | `0.5/ReadMe.txt` | Authoritative sound manifest (7 mp3s). |
 | `0.5/*.mp3` | Alert sounds. All 7 referenced files present; 7 further unused ones. |
+| `0.5/neversink/*.filter` | The 7 stock NeverSink tiers, unmodified. Reference data — read-only. |
 | `tools/filter-compare.html` | Compare two filters. Double-click; drag a `.filter` into each zone. |
-| `tools/tests.html` | Engine tests. Unit tests on load; drop the real filter for the golden ones. |
-| `tools/engine/*.js` | Parser, item-set, evaluator, comparator, rule diff. Vanilla JS, no toolchain. |
+| `tools/tests.html` | Smoke test of the *shipped bundle* in a real browser. Not the suite. |
+| `tools/engine.bundle.js` | **Generated + committed.** The engine the browser loads. Never hand-edit. |
+| `src/engine/*.ts` | The engine source: parser, item-set, evaluator, comparator, rule diff. |
+| `tests/engine/*.test.ts` | The suite: 130 tests (vitest). Goldens read the real filter from disk. |
 
 - One folder per game patch (`0.5/`, later `0.6/`, …). Work in the newest; never edit an older one.
 - `0.5/` is **staging**. The game loads from `C:\Users\User\Documents\My Games\Path of Exile 2\`.
@@ -68,17 +71,24 @@ Never resolve a missing-file mismatch by deleting the reference; add the file.
 
 ## Tooling
 
-No build, no lint, no CI, no package manifest, no local **filter** validator — PoE2 loading the file is still the only thing that validates filter syntax. Never invent `npm test` / `make` / pre-commit steps for `0.5/`.
+**There is no toolchain for the `.filter` itself.** No build, no lint, no CI, no validator — PoE2 loading the file is still the only thing that validates filter syntax. Never invent `npm test` / `make` / pre-commit steps *for `0.5/`*.
 
-`tools/` is a vanilla-JS browser app + test suite: classic `<script src>`, no modules, no npm, no build, no network, no toolchain of its own either.
+**There IS an npm toolchain for `src/` + `tests/` — for DEVELOPMENT ONLY.** The distinction is the whole point, and breaking it breaks the tool:
 
-- **`tools/` is read-only.** It only ever reads `.filter` files, never writes one. Keep it that way — the `.filter` is the user's live game config and FilterBlade regenerates it wholesale; a tool that wrote to it could destroy work irrecoverably.
+- Developing the engine needs npm (`typescript`, `vitest`, `esbuild` — exactly three deps).
+- **Running the browser tool needs nothing installed.** `tools/filter-compare.html` must keep opening by double-click on a bare machine. That is why the engine ships as `tools/engine.bundle.js`, a **committed** classic-script IIFE: TypeScript compiles to ES modules and `type="module"` **dies on `file://`**. Never point the HTML at `src/`, never make the pages load modules, never delete the committed bundle.
+- Edited `src/engine/*.ts`? Run `npm run build` and **commit the bundle too**, or the page a user double-clicks runs stale code. `npm run verify:bundle` is what catches that.
+
+- **`tools/` and `src/` are read-only w.r.t. filters.** They only ever read `.filter` files, never write one — the `.filter` is the user's live game config and FilterBlade regenerates it wholesale; a tool that wrote to it could destroy work irrecoverably. Tests that need a modified filter build the variant **in memory**, never on disk.
 
 | Check | How |
 |-------|-----|
 | Deployed copy is current | `Get-FileHash` on `0.5/POE2_0_0_5.filter` and the game-folder copy; compare |
 | Every sound resolves | `grep -o '^CustomAlertSound "[^"]*"'` → confirm each file exists in the deploy folder |
 | Line endings intact | `git ls-files --eol -- 0.5/POE2_0_0_5.filter` → must read `i/crlf w/crlf attr/-text` |
-| Engine tests | Open `tools/tests.html`; unit tests run on load, then drop `0.5/POE2_0_0_5.filter` for the golden tests |
+| Engine types | `npm run typecheck` (`tsc --noEmit`, strict) |
+| Engine tests | `npm test` — 130 vitest tests. The goldens read `0.5/POE2_0_0_5.filter` straight from disk; no drag-and-drop, no human |
+| Shipped bundle is fresh | `npm run verify:bundle` — rebuilds and fails if the committed bundle is stale |
+| The bundle works where it ships | Open `tools/tests.html`, drop the real filter. Only a browser can test the artifact |
 
 Upstream updates: commit first, drop the new FilterBlade export over the old file, then `git diff` to see exactly what NeverSink changed and whether any local edit was lost.
