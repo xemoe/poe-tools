@@ -6,7 +6,7 @@ The repo has two halves, and they are deliberately independent:
 
 | | What it is | What it needs |
 |---|---|---|
-| **`0.5/`** | The deliverable: one `.filter` file + its alert sounds. | Nothing. Copy it into the game folder. |
+| **`poe2/0.5/`** | The deliverable: one `.filter` file + its alert sounds. | Nothing. Copy it into the game folder. |
 | **`tools/` + `src/`** | Read-only inspection tooling for filters. | Nothing to *run*. npm only to *develop*. |
 
 Nothing in this repo ever writes to a `.filter`. FilterBlade regenerates that file wholesale and it is your live game config — a tool that wrote to it could destroy work irrecoverably. Every tool here reads and reports; deploying stays a human action.
@@ -15,16 +15,16 @@ Nothing in this repo ever writes to a `.filter`. FilterBlade regenerates that fi
 
 ## The filter
 
-`0.5/POE2_0_0_5.filter` — NeverSink's `5-UBER STRICT` tier, customized on FilterBlade and downloaded. 5172 lines, CRLF, machine-generated.
+`poe2/0.5/POE2_0_0_5.filter` — NeverSink's `5-UBER STRICT` tier, customized on FilterBlade and downloaded. 5172 lines, CRLF, machine-generated.
 
-One folder per game patch (`0.5/`, later `0.6/`, …). Work in the newest one.
+One folder per game patch (`poe2/0.5/`, later `0.6/`, …). Work in the newest one.
 
-**`0.5/` is staging.** The game loads from `C:\Users\User\Documents\My Games\Path of Exile 2\`. Editing `0.5/` has zero in-game effect until you copy it there.
+**`poe2/0.5/` is staging.** The game loads from `C:\Users\User\Documents\My Games\Path of Exile 2\`. Editing `poe2/0.5/` has zero in-game effect until you copy it there.
 
 ### Deploy
 
-1. Copy `0.5/POE2_0_0_5.filter` into `…\My Games\Path of Exile 2\`. No build step — the game reads it verbatim.
-2. Copy the **7 referenced `.mp3`s** into that same folder. Sounds resolve relative to the loaded `.filter`, and a `CustomAlertSound` whose file is absent is *silent, not an error* — PoE2 does not warn you. `0.5/ReadMe.txt` is the authoritative list.
+1. Copy `poe2/0.5/POE2_0_0_5.filter` into `…\My Games\Path of Exile 2\`. No build step — the game reads it verbatim.
+2. Copy the **7 referenced `.mp3`s** into that same folder. Sounds resolve relative to the loaded `.filter`, and a `CustomAlertSound` whose file is absent is *silent, not an error* — PoE2 does not warn you. `poe2/0.5/ReadMe.txt` is the authoritative list.
 3. In-game: `Escape → Options → UI → scroll down → select the filter`. Re-select to reload after any edit; there is no reload hotkey.
 
 To confirm a deploy landed, `Get-FileHash` both copies and compare them. Nothing outside the game can verify a filter is live — only a human re-selecting it in the client.
@@ -66,7 +66,7 @@ It works on a bare machine with nothing installed, and that constraint is load-b
 npm run update -- <path-to-new-export.filter> [--all]
 ```
 
-The report a plain diff cannot give you. A FilterBlade export is NeverSink's base *fused with* your customizations, so a two-way diff (current vs. new) tells you the bytes changed and nothing about **why**. The third file — the stock, unmodified NeverSink base for the same tier, kept in `0.5/neversink/` — is what turns "changed" into "yours" or "theirs":
+The report a plain diff cannot give you. A FilterBlade export is NeverSink's base *fused with* your customizations, so a two-way diff (current vs. new) tells you the bytes changed and nothing about **why**. The third file — the stock, unmodified NeverSink base for the same tier, kept in `poe2/0.5/neversink/` — is what turns "changed" into "yours" or "theirs":
 
 ```
 MY CUSTOMIZATIONS, OLD  = current vs stock
@@ -100,7 +100,7 @@ npm run verify:bundle # fails if the committed bundle is stale
 ### Layout
 
 ```
-0.5/
+poe2/0.5/
   POE2_0_0_5.filter        the filter
   ReadMe.txt               authoritative sound manifest (7 mp3s)
   *.mp3                    alert sounds

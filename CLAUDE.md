@@ -8,23 +8,23 @@ read-only browser app for comparing two filters — it never writes to a `.filte
 
 | Path | Role |
 |------|------|
-| `0.5/POE2_0_0_5.filter` | The filter. 5172 lines, CRLF, no BOM. |
-| `0.5/ReadMe.txt` | Authoritative sound manifest (7 mp3s). |
-| `0.5/*.mp3` | Alert sounds. All 7 referenced files present; 7 further unused ones. |
-| `0.5/neversink/*.filter` | The 7 stock NeverSink tiers, unmodified. Reference data — read-only. |
+| `poe2/0.5/POE2_0_0_5.filter` | The filter. 5172 lines, CRLF, no BOM. |
+| `poe2/0.5/ReadMe.txt` | Authoritative sound manifest (7 mp3s). |
+| `poe2/0.5/*.mp3` | Alert sounds. All 7 referenced files present; 7 further unused ones. |
+| `poe2/0.5/neversink/*.filter` | The 7 stock NeverSink tiers, unmodified. Reference data — read-only. |
 | `tools/filter-compare.html` | Compare two filters. Double-click; drag a `.filter` into each zone. |
 | `tools/tests.html` | Smoke test of the *shipped bundle* in a real browser. Not the suite. |
 | `tools/engine.bundle.js` | **Generated + committed.** The engine the browser loads. Never hand-edit. |
 | `src/engine/*.ts` | The engine source: parser, item-set, evaluator, comparator, rule diff. |
 | `tests/engine/*.test.ts` | The suite: 130 tests (vitest). Goldens read the real filter from disk. |
 
-- One folder per game patch (`0.5/`, later `0.6/`, …). Work in the newest; never edit an older one.
-- `0.5/` is **staging**. The game loads from `C:\Users\User\Documents\My Games\Path of Exile 2\`.
-  Editing `0.5/` has **zero** in-game effect until copied there.
+- One folder per game patch (`poe2/0.5/`, later `0.6/`, …). Work in the newest; never edit an older one.
+- `poe2/0.5/` is **staging**. The game loads from `C:\Users\User\Documents\My Games\Path of Exile 2\`.
+  Editing `poe2/0.5/` has **zero** in-game effect until copied there.
 
 ## Deploy
 
-1. Copy `0.5/POE2_0_0_5.filter` → `…\My Games\Path of Exile 2\` (verbatim; no build step).
+1. Copy `poe2/0.5/POE2_0_0_5.filter` → `…\My Games\Path of Exile 2\` (verbatim; no build step).
 2. All 7 referenced `.mp3`s must sit in **that same folder** — sounds resolve relative to the loaded `.filter`.
 3. In-game: `Escape → Options → UI → scroll down → select the filter`. Re-select to reload after any edit.
 
@@ -40,7 +40,7 @@ The user customizes on [FilterBlade.xyz](https://www.FilterBlade.xyz?game=Poe2) 
 - Prefer telling the user *what to change on FilterBlade* over silently patching the file, unless they ask for a local edit.
 - The file has **no** "do not edit" banner. Do not fabricate or quote one.
 - Preserve the `$type->` / `$tier->` / `!style` tags on any block you touch — they are FilterBlade's identity keys. The game ignores them; stripping them destroys round-tripping and diffing against a fresh export.
-- `# VERSION: 0.10.3.2026.191.1` (L4) is NeverSink's filter version, **not** the game patch. It has nothing to do with the `0.5/` folder name. Never hand-edit it to reconcile the two.
+- `# VERSION: 0.10.3.2026.191.1` (L4) is NeverSink's filter version, **not** the game patch. It has nothing to do with the `poe2/0.5/` folder name. Never hand-edit it to reconcile the two.
 
 ## Editing rules
 
@@ -61,9 +61,9 @@ Commit before and after any edit to the `.filter` — git is the only undo. A di
 - An mp3's presence in the folder is never evidence the filter uses it. Grep before assuming.
 - `sound3/4/5/7/8.mp3` are unreferenced *here* but **`oMySelf.filter` in the game folder uses several**. Do not delete mp3s.
 
-## Keep `0.5/` a self-contained bundle
+## Keep `poe2/0.5/` a self-contained bundle
 
-All 7 referenced mp3s are present — `0.5/` currently deploys cleanly to a fresh machine.
+All 7 referenced mp3s are present — `poe2/0.5/` currently deploys cleanly to a fresh machine.
 
 It must stay that way. **A `CustomAlertSound` whose file is absent is silent, not an error** — PoE2 does not warn. A missing sound is invisible until you notice a drop made no noise. After adding or renaming any sound reference, re-run the check in Tooling below.
 
@@ -71,7 +71,7 @@ Never resolve a missing-file mismatch by deleting the reference; add the file.
 
 ## Tooling
 
-**There is no toolchain for the `.filter` itself.** No build, no lint, no CI, no validator — PoE2 loading the file is still the only thing that validates filter syntax. Never invent `npm test` / `make` / pre-commit steps *for `0.5/`*.
+**There is no toolchain for the `.filter` itself.** No build, no lint, no CI, no validator — PoE2 loading the file is still the only thing that validates filter syntax. Never invent `npm test` / `make` / pre-commit steps *for `poe2/0.5/`*.
 
 **There IS an npm toolchain for `src/` + `tests/` — for DEVELOPMENT ONLY.** The distinction is the whole point, and breaking it breaks the tool:
 
@@ -83,11 +83,11 @@ Never resolve a missing-file mismatch by deleting the reference; add the file.
 
 | Check | How |
 |-------|-----|
-| Deployed copy is current | `Get-FileHash` on `0.5/POE2_0_0_5.filter` and the game-folder copy; compare |
+| Deployed copy is current | `Get-FileHash` on `poe2/0.5/POE2_0_0_5.filter` and the game-folder copy; compare |
 | Every sound resolves | `grep -o '^CustomAlertSound "[^"]*"'` → confirm each file exists in the deploy folder |
-| Line endings intact | `git ls-files --eol -- 0.5/POE2_0_0_5.filter` → must read `i/crlf w/crlf attr/-text` |
+| Line endings intact | `git ls-files --eol -- poe2/0.5/POE2_0_0_5.filter` → must read `i/crlf w/crlf attr/-text` |
 | Engine types | `npm run typecheck` (`tsc --noEmit`, strict) |
-| Engine tests | `npm test` — 130 vitest tests. The goldens read `0.5/POE2_0_0_5.filter` straight from disk; no drag-and-drop, no human |
+| Engine tests | `npm test` — 130 vitest tests. The goldens read `poe2/0.5/POE2_0_0_5.filter` straight from disk; no drag-and-drop, no human |
 | Shipped bundle is fresh | `npm run verify:bundle` — rebuilds and fails if the committed bundle is stale |
 | The bundle works where it ships | Open `tools/tests.html`, drop the real filter. Only a browser can test the artifact |
 

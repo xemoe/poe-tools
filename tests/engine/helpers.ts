@@ -13,7 +13,7 @@ import type { Context, Item } from '../../src/engine/types';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-export const REAL_FILTER_PATH = join(ROOT, '0.5', 'POE2_0_0_5.filter');
+export const REAL_FILTER_PATH = join(ROOT, 'poe2', '0.5', 'POE2_0_0_5.filter');
 
 /** READ-ONLY. The user's live game config -- never written, only parsed. */
 export function realFilterText(): string {

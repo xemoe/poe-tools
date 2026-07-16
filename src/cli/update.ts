@@ -37,10 +37,10 @@ import type { Block, CompareResult, Directive, Row } from '../engine/types';
 // ---------------------------------------------------------------------------
 // Repo constants
 // ---------------------------------------------------------------------------
-export const CURRENT_REL = join('0.5', 'POE2_0_0_5.filter');
-export const STOCK_DIR_REL = join('0.5', 'neversink');
-/** Sounds resolve relative to the loaded .filter, and the bundle lives in 0.5/. */
-export const SOUND_DIR_REL = '0.5';
+export const CURRENT_REL = join('poe2', '0.5', 'POE2_0_0_5.filter');
+export const STOCK_DIR_REL = join('poe2', '0.5', 'neversink');
+/** Sounds resolve relative to the loaded .filter, and the bundle lives in poe2/0.5/. */
+export const SOUND_DIR_REL = join('poe2', '0.5');
 
 // ---------------------------------------------------------------------------
 // Facets -- the unit of customization
