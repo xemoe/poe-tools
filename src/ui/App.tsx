@@ -1,0 +1,240 @@
+// src/ui/App.tsx -- state + orchestration for the filter-compare tool. The
+// engine does all the thinking (window.FC, loaded from engine.bundle.js); this
+// component owns the two loaded files, the context knobs, the debounced
+// compare, and which of the four views is showing.
+import { useEffect, useRef, useState } from "react"
+import type { CompareResult, Context, Coverage, RuleDiffResult } from "../engine/types"
+import { Badge } from "@/components/ui/badge"
+import { Spinner } from "@/components/ui/spinner"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Banners } from "./components/Banners"
+import { ContextBar } from "./components/ContextBar"
+import type { CtxValues } from "./components/ContextBar"
+import { DropZone } from "./components/DropZone"
+import { CoverageLine, StatsBar } from "./components/StatsBar"
+import { ThemeToggle } from "./components/ThemeToggle"
+import { DiffView } from "./components/views/DiffView"
+import { RulesView } from "./components/views/RulesView"
+import { SideView } from "./components/views/SideView"
+import { StrictView } from "./components/views/StrictView"
+import { CTX_FIELDS, DEBOUNCE_MS, VIEW_TABS } from "./constants"
+import type { ViewId } from "./constants"
+import { engine } from "./fc"
+import { loadFilterFile } from "./lib/filter-file"
+import type { LoadedFilter } from "./lib/filter-file"
+
+function initialCtxValues(): CtxValues {
+  const defaults = engine().DEFAULT_CONTEXT as unknown as Record<string, unknown>
+  const values: CtxValues = {}
+  for (const f of CTX_FIELDS) {
+    const def = defaults[f.key]
+    values[f.key] = f.type === "bool" ? def === true : String(def)
+  }
+  return values
+}
+
+/** The old readCtx(): raw edited values -> the engine Context, NaN -> 0. */
+function buildContext(values: CtxValues): Context {
+  const ctx: Record<string, string | number | boolean> = {}
+  for (const f of CTX_FIELDS) {
+    const v = values[f.key]
+    if (f.type === "bool") ctx[f.key] = v === true
+    else if (f.type === "rarity" || f.type === "enum") ctx[f.key] = String(v)
+    else {
+      const n = Number(v)
+      ctx[f.key] = Number.isNaN(n) ? 0 : n
+    }
+  }
+  // CTX_FIELDS covers every key of DEFAULT_CONTEXT (tools/tests.html pins the
+  // engine-side count), so the record IS a complete Context.
+  return ctx as unknown as Context
+}
+
+export function App() {
+  const [a, setA] = useState<LoadedFilter | null>(null)
+  const [b, setB] = useState<LoadedFilter | null>(null)
+  const [ctxValues, setCtxValues] = useState<CtxValues>(initialCtxValues)
+  const [view, setView] = useState<ViewId>("diff")
+  const [result, setResult] = useState<CompareResult | null>(null)
+  const [coverage, setCoverage] = useState<Coverage | null>(null)
+  const [ruleDiff, setRuleDiff] = useState<RuleDiffResult | null>(null)
+  const [comparing, setComparing] = useState(false)
+  const [fatalError, setFatalError] = useState<string | null>(null)
+  const [status, setStatus] = useState("Waiting for both filters…")
+  // Bumping this is the ONE way a comparison starts; the effect below reacts.
+  const [compareTick, setCompareTick] = useState(0)
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  function scheduleCompare(delay: number) {
+    setStatus(delay ? "Context changed — recomparing shortly…" : "Comparing…")
+    clearTimeout(debounceRef.current)
+    debounceRef.current = setTimeout(() => setCompareTick((t) => t + 1), delay)
+  }
+
+  async function handleFile(slot: "A" | "B", file: File) {
+    const loaded = await loadFilterFile(file)
+    const setSlot = slot === "A" ? setA : setB
+    setSlot(loaded)
+    setResult(null)
+    setCoverage(null)
+    setRuleDiff(null)
+    setFatalError(null)
+  }
+
+  // A file load triggers the compare from STATE, not from the drop handler:
+  // deciding "is the other slot loaded?" inside handleFile read the other slot
+  // from a stale closure, so two files dropped in quick succession (before a
+  // re-render) never auto-compared. This effect always sees both fresh slots.
+  useEffect(() => {
+    if (a && b && a.looksLikeFilter && b.looksLikeFilter) scheduleCompare(0)
+    else setStatus("Waiting for both filters…")
+  }, [a, b])
+
+  function handleCtxChange(key: string, value: string | boolean) {
+    setCtxValues((prev) => ({ ...prev, [key]: value }))
+    if (a && b) scheduleCompare(DEBOUNCE_MS)
+  }
+
+  function handleReset() {
+    setCtxValues(initialCtxValues())
+    if (a && b) scheduleCompare(0)
+  }
+
+  // A full pass over the real filter measures ~2.2s -- never block the UI
+  // thread without feedback. This effect flips on the "comparing" state and
+  // only runs the synchronous FC.compare call one macrotask later: passive
+  // effects run after the commit is painted, and the setTimeout(0) keeps the
+  // paint ahead of the blocking call. (NOT requestAnimationFrame -- rAF is
+  // throttled to nothing in background tabs, which would stall the compare
+  // until the tab is foregrounded.)
+  useEffect(() => {
+    if (compareTick === 0) return
+    if (!a || !b || !a.looksLikeFilter || !b.looksLikeFilter) return
+    setComparing(true)
+    setFatalError(null)
+    setStatus("Comparing…")
+    const timer = setTimeout(() => {
+      try {
+        const ctx = buildContext(ctxValues)
+        // PURE PERFORMANCE. Byte-identical input in both zones means both
+        // sides are the same pure function of the same world, so reusing one
+        // blocks array lets the comparator elide the second (provably
+        // identical) evaluate call per world -- roughly halving the work. It
+        // no longer changes a single answer, and it must not: a golden test
+        // pins the two paths to identical buckets on the real filter.
+        const blocksA = a.blocks
+        const blocksB = a.text === b.text ? blocksA : b.blocks
+        const derived = engine().deriveItemSet([blocksA, blocksB])
+        setResult(engine().compare(blocksA, blocksB, derived.items, ctx))
+        setCoverage(derived.coverage)
+        setRuleDiff(engine().ruleDiff(blocksA, blocksB))
+        setComparing(false)
+        setStatus("Up to date")
+      } catch (err: unknown) {
+        setComparing(false)
+        setResult(null)
+        setCoverage(null)
+        setRuleDiff(null)
+        setFatalError(err instanceof Error ? (err.stack ?? err.message) : String(err))
+        setStatus("Error — see below")
+      }
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [compareTick])
+
+  function renderActiveView() {
+    if (!a || !b) {
+      return (
+        <p className="text-muted-foreground">
+          Drop (or choose) both your filter and theirs above to begin. This tool only reads them — nothing is
+          ever written back.
+        </p>
+      )
+    }
+    if (!a.looksLikeFilter || !b.looksLikeFilter) {
+      return <p className="text-muted-foreground">Fix the file(s) flagged above, then load them again.</p>
+    }
+    if (fatalError) {
+      return <p className="text-muted-foreground">Comparison did not complete. See the error above.</p>
+    }
+    if (comparing && !result) {
+      return (
+        <div className="flex items-center gap-2.5 py-4 text-muted-foreground">
+          <Spinner aria-hidden /> Comparing — this can take a couple of seconds on a full-size filter…
+        </div>
+      )
+    }
+    if (!result) {
+      return (
+        <p className="text-muted-foreground">
+          Click <b>Compare now</b> to run the comparison.
+        </p>
+      )
+    }
+    if (view === "diff") return <DiffView result={result} />
+    if (view === "side") return <SideView result={result} />
+    if (view === "strict") return <StrictView result={result} />
+    return <RulesView ruleDiff={ruleDiff} />
+  }
+
+  return (
+    <>
+      <header className="border-b bg-gradient-to-b from-card to-background px-5 py-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
+          <h1 className="text-lg font-semibold tracking-tight">PoE Loot Filter Compare</h1>
+          <Badge variant="outline" className="rounded-full text-muted-foreground">
+            <b className="text-success">Read-only</b> — this tool never writes, saves, or modifies any filter
+            file
+          </Badge>
+          <div className="ml-auto">
+            <ThemeToggle />
+          </div>
+        </div>
+        <p className="mx-auto mt-1.5 max-w-6xl text-sm text-muted-foreground">
+          Drop your loot filter and someone else&rsquo;s below. Everything runs locally in this page; nothing is
+          uploaded anywhere and nothing on disk is ever changed.
+        </p>
+      </header>
+
+      <div className="mx-auto max-w-6xl px-5 pb-12">
+        <section className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <DropZone who="your" loaded={a} onFile={(file) => void handleFile("A", file)} />
+          <DropZone who="their" loaded={b} onFile={(file) => void handleFile("B", file)} />
+        </section>
+
+        <ContextBar
+          values={ctxValues}
+          onChange={handleCtxChange}
+          onCompare={() => {
+            if (a && b) scheduleCompare(0)
+          }}
+          onReset={handleReset}
+          status={status}
+        />
+
+        <Tabs value={view} onValueChange={(v) => setView(v as ViewId)} className="mt-5">
+          <TabsList>
+            {VIEW_TABS.map((t) => (
+              <TabsTrigger key={t.id} value={t.id}>
+                {t.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+
+        <Banners fatalError={fatalError} a={a} b={b} />
+
+        <StatsBar result={result} comparing={comparing} />
+        <CoverageLine coverage={coverage} />
+
+        <main className="mt-4">{renderActiveView()}</main>
+
+        <footer className="mt-10 border-t pt-4 text-xs text-muted-foreground">
+          PoE Loot Filter Compare — a local, read-only comparison tool for Path of Exile 1 and 2 filters. Engine:{" "}
+          <code className="font-mono">tools/engine.bundle.js</code> (built from{" "}
+          <code className="font-mono">src/engine/*.ts</code>). No network requests, no file writes.
+        </footer>
+      </div>
+    </>
+  )
+}

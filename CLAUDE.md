@@ -27,10 +27,13 @@ newest; never edit an older one. The patch folders are **staging** — editing t
 
 | Path | Role |
 |------|------|
-| `tools/filter-compare.html` | Compare two filters (either game; auto-detects, warns cross-game). Double-click. |
-| `tools/tests.html` | Smoke test of the *shipped bundle* in a real browser. One acceptance section per game. Not the suite. |
-| `tools/engine.bundle.js` | **Generated + committed.** The engine the browser loads. Never hand-edit. |
+| `tools/filter-compare.html` | Compare two filters (either game; auto-detects, warns cross-game). Double-click. Thin shell: theme bootstrap + `#root` + the two script tags. |
+| `tools/tests.html` | Smoke test of the *shipped engine bundle* in a real browser. One acceptance section per game. Not the suite. |
+| `tools/engine.bundle.js` | **Generated + committed.** The engine (global `FC`). Loaded FIRST. Never hand-edit. |
+| `tools/app.bundle.js` | **Generated + committed.** The React + shadcn/ui page, minified IIFE. Reads the global `FC`. Never hand-edit. |
+| `tools/app.css` | **Generated + committed.** Compiled Tailwind v4 CSS. Never hand-edit. |
 | `src/engine/*.ts` | The engine: parser, item-set, evaluator, comparator, rule diff, game detection. |
+| `src/ui/*.tsx` | The page: React app + shadcn/ui components (`src/ui/components/ui/`, managed by `npx shadcn add`). Tokens in `src/ui/app.css`. |
 | `src/cli/update.ts` | The three-way FilterBlade update report (per-game via `GAME_CONFIGS` + `--game`/auto-detect). |
 | `tests/**/*.test.ts` | The suite: 181 tests (vitest). Goldens read BOTH real filters from disk. |
 
@@ -85,9 +88,9 @@ Commit before and after any edit to a `.filter` — git is the only undo. A diff
 
 **There IS an npm toolchain for `src/` + `tests/` — for DEVELOPMENT ONLY.** The distinction is the whole point, and breaking it breaks the tool:
 
-- Developing the engine needs npm (`typescript`, `vitest`, `esbuild` — exactly three deps).
-- **Running the browser tool needs nothing installed.** `tools/filter-compare.html` must keep opening by double-click on a bare machine. That is why the engine ships as `tools/engine.bundle.js`, a **committed** classic-script IIFE: TypeScript compiles to ES modules and `type="module"` **dies on `file://`**. Never point the HTML at `src/`, never make the pages load modules, never delete the committed bundle.
-- Edited `src/engine/*.ts`? Run `npm run build` and **commit the bundle too**, or the page a user double-clicks runs stale code. `npm run verify:bundle` is what catches that.
+- Developing needs npm: `typescript`, `vitest`, `esbuild` for the engine; `react`, `react-dom`, `tailwindcss`, `@tailwindcss/cli`, `radix-ui`, `lucide-react`, `class-variance-authority`, `clsx`, `tailwind-merge`, `tw-animate-css` for the UI (all devDependencies; shadcn/ui components are vendored source under `src/ui/components/ui/`, added via `npx shadcn@latest add`).
+- **Running the browser tool needs nothing installed.** `tools/filter-compare.html` must keep opening by double-click on a bare machine. That is why `npm run build` produces **three committed artifacts** — `tools/engine.bundle.js` and `tools/app.bundle.js` (classic-script IIFEs: TypeScript compiles to ES modules and `type="module"` **dies on `file://`**) and `tools/app.css` (compiled Tailwind). Script ORDER matters: engine first (defines global `FC`), app second (reads it). Never point the HTML at `src/`, never make the pages load modules, never delete a committed artifact, no CDN tags.
+- Edited `src/engine/*.ts`, `src/ui/*` or `src/ui/app.css`? Run `npm run build` and **commit the artifacts too**, or the page a user double-clicks runs stale code. `npm run verify:bundle` is what catches that.
 - **`tools/` and `src/` are read-only w.r.t. filters.** They only ever read `.filter` files, never write one — a tool that wrote to the user's live game config could destroy work irrecoverably. Tests that need a modified filter build the variant **in memory**, never on disk.
 
 | Check | How |
@@ -97,7 +100,7 @@ Commit before and after any edit to a `.filter` — git is the only undo. A diff
 | Line endings intact | `git ls-files --eol -- '*.filter'` → the two current filters must read `i/crlf w/crlf attr/-text` |
 | Engine types | `npm run typecheck` (`tsc --noEmit`, strict) |
 | Engine tests | `npm test` — 181 vitest tests. Goldens read both real filters straight from disk; no drag-and-drop, no human |
-| Shipped bundle is fresh | `npm run verify:bundle` — rebuilds and fails if the committed bundle is stale |
+| Shipped artifacts are fresh | `npm run verify:bundle` — rebuilds all three committed `tools/` artifacts and fails if any is stale |
 | The bundle works where it ships | Open `tools/tests.html`, drop each game's real filter on its section. Only a browser can test the artifact |
 | Update survival report | `npm run update -- <new-export.filter> [--game poe1\|poe2]` — game auto-detected from the export's header |
 
