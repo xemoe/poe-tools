@@ -513,7 +513,7 @@
   var WORLD_BOUND = 4096;
   var MAX_FACT_BITS = 20;
   function worldsFor(item, reps, factOccurrences, ctx, onBoundExceeded) {
-    const classDims = item.classCandidates ? [item.classCandidates] : reps.map((cls) => [cls]);
+    const classDims = item.classCandidates ? item.classCandidates.length > 1 ? item.classCandidates.map((cls) => [cls]) : [item.classCandidates] : reps.map((cls) => [cls]);
     const worlds = [];
     for (const classCands of classDims) {
       const base = { name: item.name, isPattern: item.isPattern, classCandidates: classCands };

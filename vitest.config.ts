@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
@@ -8,9 +9,12 @@ export default defineConfig({
     // workloads, not slow tests.
     testTimeout: 600_000,
     hookTimeout: 600_000,
-    // Minutes of uninterrupted synchronous CPU per worker starves the default
-    // worker-thread RPC channel: every test PASSES yet the run exits 1 with
-    // "Timeout calling onTaskUpdate". Child processes ride it out.
+    // The golden files block their worker's event loop with 10s+ of synchronous
+    // CPU per test. Under vitest 3 that intermittently starved the runner's RPC
+    // channel: every test PASSED yet the run exited 1 with "Timeout calling
+    // onTaskUpdate". vitest 4's rewritten pool layer is what actually fixed it;
+    // forks + head-room are kept as cheap insurance.
     pool: 'forks',
+    maxWorkers: Math.max(1, availableParallelism() - 2),
   },
 });

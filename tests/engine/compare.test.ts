@@ -361,3 +361,28 @@ describe('compare (PoE1 undecidable conditions)', () => {
     expect(r.rows[0].bucket).toBe('uncertain');
   });
 });
+
+describe('compare (multi-candidate class worlds)', () => {
+  // Found by the first run against the REAL PoE1 filter ("Murderous Eye Jewel",
+  // candidates {Abyss Jewels, Jewels}): a Class condition matching only SOME of a
+  // multi-candidate item's candidates answered 'unknown' inside a world the
+  // comparator believed fully pinned -> engineBugError, no results at all. Each
+  // candidate is now its own world.
+  it('a Class condition that SPLITS a multi-candidate set is enumerated, not a crash', () => {
+    const blocks = parseFilter('Show\n\tClass == "Abyss Jewels"\nHide\n').blocks;
+    const jewel = { name: 'Murderous Eye Jewel', classCandidates: ['Abyss Jewels', 'Jewels'], isPattern: false };
+    const r = compare(blocks, blocks, [jewel], EVAL_CTX); // must not throw
+    // The filters (trivially) agree in every world, but on an outcome that varies
+    // with the unknown class -- the honest bucket for that is agreeVisibilityUnknown.
+    expect(r.rows[0].bucket).toBe('agreeVisibilityUnknown');
+    expect(r.rows[0].visibilityDecided).toBe(false);
+  });
+
+  it('a NON-splitting condition still decides a multi-candidate item outright', () => {
+    const blocks = parseFilter('Show\n\tClass == "Abyss Jewels" "Jewels"\nHide\n').blocks;
+    const jewel = { name: 'Murderous Eye Jewel', classCandidates: ['Abyss Jewels', 'Jewels'], isPattern: false };
+    const r = compare(blocks, blocks, [jewel], EVAL_CTX);
+    expect(r.rows[0].bucket).toBe('bothShowSame');
+    expect(r.rows[0].mineVisibility).toBe('show');
+  });
+});

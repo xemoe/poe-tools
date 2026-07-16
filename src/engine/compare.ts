@@ -219,7 +219,21 @@ function worldsFor(
   ctx: Context,
   onBoundExceeded: () => void,
 ): Item[] | null {
-  const classDims: string[][] = item.classCandidates ? [item.classCandidates] : reps.map((cls) => [cls]);
+  // A MULTI-candidate item's real class is SOME ONE of its candidates -- the same
+  // shape of unknown as every other enumerated fact, so each candidate is its own
+  // world. Passing the whole set as one world (as this used to) relies on every
+  // reachable Class condition answering uniformly across the candidates; the
+  // moment one condition SPLITS the set (PoE1's `Class == "Abyss Jewels"` against
+  // {Abyss Jewels, Jewels} -- the real PoE2 filter just happens to contain no
+  // splitter), evaluate() answers 'unknown' inside a "fully pinned" world and the
+  // engine-bug backstop kills the whole comparison. When nothing splits, the
+  // per-candidate worlds provably produce identical answers to the single set-
+  // world, so this changes nothing for a filter pair without splitting conditions.
+  const classDims: string[][] = item.classCandidates
+    ? item.classCandidates.length > 1
+      ? item.classCandidates.map((cls) => [cls])
+      : [item.classCandidates]
+    : reps.map((cls) => [cls]);
   const worlds: Item[] = [];
   for (const classCands of classDims) {
     const base: Item = { name: item.name, isPattern: item.isPattern, classCandidates: classCands };
