@@ -720,6 +720,15 @@
     };
   }
 
+  // src/engine/game.ts
+  var HEAD_LINES = 40;
+  function detectGame(text) {
+    const head = text.split(/\r?\n/, HEAD_LINES).join("\n");
+    if (/for Path of Exile 2\b/.test(head)) return "poe2";
+    if (/for Path of Exile\b/.test(head)) return "poe1";
+    return null;
+  }
+
   // src/engine/itemset.ts
   function deriveItemSet(blockLists) {
     const exact = /* @__PURE__ */ new Set();
@@ -1065,7 +1074,8 @@
     hasExplicitModKey,
     baseTypeKey,
     DEFAULT_CONTEXT,
-    UNDECIDABLE
+    UNDECIDABLE,
+    detectGame
   };
   var globalScope = globalThis;
   globalScope.FC = FC;

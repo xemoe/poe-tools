@@ -9,6 +9,7 @@ import { compare } from './compare';
 import {
   baseTypeKey, DEFAULT_CONTEXT, evaluate, hasExplicitModKey, matchCondition, UNDECIDABLE,
 } from './evaluator';
+import { detectGame } from './game';
 import { deriveItemSet } from './itemset';
 import { parseFilter } from './parser';
 import { ruleDiff } from './rulediff';
@@ -24,6 +25,7 @@ export const FC = {
   baseTypeKey,
   DEFAULT_CONTEXT,
   UNDECIDABLE,
+  detectGame,
 };
 
 export type EngineApi = typeof FC;
@@ -33,7 +35,8 @@ const globalScope = globalThis as unknown as { FC?: EngineApi };
 globalScope.FC = FC;
 
 export {
-  baseTypeKey, compare, DEFAULT_CONTEXT, deriveItemSet, evaluate, hasExplicitModKey,
+  baseTypeKey, compare, DEFAULT_CONTEXT, deriveItemSet, detectGame, evaluate, hasExplicitModKey,
   matchCondition, parseFilter, ruleDiff, UNDECIDABLE,
 };
+export type { Game } from './game';
 export type * from './types';
