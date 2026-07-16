@@ -1,22 +1,22 @@
 <!-- tools/tests.html -- SMOKE TEST OF THE SHIPPED ARTIFACT.
      This is NOT the test suite. The suite lives in tests/ and runs under vitest
-     (`npm test`, 130 tests) against the TypeScript SOURCE.
+     (`npm test`, 181 tests) against the TypeScript SOURCE.
      Nothing but a real browser can test the BUNDLE -- and the bundle is what the user
      actually double-clicks. So this page proves the thing that ships works where it
      ships: engine.bundle.js loads as a classic script off file://, exposes the global
-     FC, and passes the acceptance test on the real filter. -->
+     FC, and passes the acceptance tests on BOTH games' real filters. -->
 <!doctype html><meta charset="utf-8"><title>filter-compare bundle smoke test</title>
 <style>
  body{font:14px/1.5 system-ui;margin:2rem;max-width:60rem}
  .pass{color:#0a0}.fail{color:#c00}
  li{font-family:ui-monospace,monospace}
- #drop{border:2px dashed #999;padding:2rem;text-align:center;margin:1rem 0}
+ .drop{border:2px dashed #999;padding:2rem;text-align:center;margin:1rem 0}
  .note{color:#555;background:#f6f6f6;border-left:3px solid #bbb;padding:.6rem .9rem;margin:1rem 0}
 </style>
 <h1>filter-compare &mdash; bundle smoke test</h1>
 
 <p class="note">
-  The real suite is <code>npm test</code> (130 tests, vitest, run against
+  The real suite is <code>npm test</code> (181 tests, vitest, run against
   <code>src/engine/*.ts</code>). This page tests only the <b>shipped artifact</b>:
   <code>tools/engine.bundle.js</code>, loaded exactly as <code>filter-compare.html</code>
   loads it &mdash; a classic <code>&lt;script&gt;</code> over <code>file://</code>, no
@@ -26,9 +26,13 @@
 <h2>1. The bundle loads and exposes FC</h2>
 <ul id="load"></ul>
 
-<h2>2. The acceptance test, on the real filter</h2>
-<div id="drop">Drop <code>0.5/POE2_0_0_5.filter</code> here</div>
-<ul id="acceptance"></ul>
+<h2>2. The PoE2 acceptance test, on the real filter</h2>
+<div class="drop" id="drop-poe2">Drop <code>poe2/0.5/POE2_0_0_5.filter</code> here</div>
+<ul id="acceptance-poe2"></ul>
+
+<h2>3. The PoE1 acceptance test, on the real filter</h2>
+<div class="drop" id="drop-poe1">Drop <code>poe1/3.25/POE1_3_25.filter</code> here</div>
+<ul id="acceptance-poe1"></ul>
 
 <script src="engine.bundle.js"></script>
 <script>
@@ -66,14 +70,15 @@
     if (!window.FC) throw new Error('engine.bundle.js did not expose a global FC -- stale or missing bundle? Run `npm run build`.');
   });
   ['parseFilter', 'deriveItemSet', 'evaluate', 'compare', 'ruleDiff',
-   'matchCondition', 'hasExplicitModKey', 'baseTypeKey'].forEach(function (fn) {
+   'matchCondition', 'hasExplicitModKey', 'baseTypeKey', 'detectGame'].forEach(function (fn) {
     check('FC.' + fn + ' is a function', function () {
       if (!window.FC || typeof window.FC[fn] !== 'function') throw new Error('missing or not a function');
     });
   });
   check('FC.DEFAULT_CONTEXT is the shared context', function () {
     if (!FC.DEFAULT_CONTEXT || typeof FC.DEFAULT_CONTEXT.areaLevel !== 'number') throw new Error('missing');
-    eq(Object.keys(FC.DEFAULT_CONTEXT).length, 23, 'context knob count');
+    // 23 PoE2-era knobs + 27 PoE1 knobs. Adding a Context field bumps this ON PURPOSE.
+    eq(Object.keys(FC.DEFAULT_CONTEXT).length, 50, 'context knob count');
   });
   check('the engine parses a trivial filter', function () {
     var r = FC.parseFilter('Show # $type->x $tier->y !s\n\tBaseType == "Gold"\n');
@@ -82,66 +87,126 @@
   });
   render(results, document.getElementById('load'));
 
-  // ---- 2. THE ACCEPTANCE TEST, on the real filter, in a real browser, against the real
-  // shipped bundle. Two SEPARATE parses -- never the same array reference, or the
-  // blocksA === blocksB shortcut answers it and the comparison logic is never exercised.
-  var drop = document.getElementById('drop');
-  var out = document.getElementById('acceptance');
-
-  drop.addEventListener('dragover', function (e) { e.preventDefault(); });
-  drop.addEventListener('drop', function (e) {
-    e.preventDefault();
-    var file = e.dataTransfer.files && e.dataTransfer.files[0];
-    if (!file) {
-      render([{ name: 'no file in the drop payload; drop the .filter file itself', pass: false }], out);
-      return;
-    }
-    out.innerHTML = '<li>running…</li>';
-    file.text().then(function (text) {
-      var acc = [];
-      function push(name, fn) {
-        try { fn(); acc.push({ name: name, pass: true }); }
-        catch (err) { acc.push({ name: name, pass: false, error: err && err.message ? err.message : String(err) }); }
+  // ---- 2 & 3. THE ACCEPTANCE TESTS, one per game, each on its real filter, in a real
+  // browser, against the real shipped bundle. Two SEPARATE parses -- never the same
+  // array reference, or the blocksA === blocksB shortcut answers it and the comparison
+  // logic is never exercised. Every number below matches the vitest goldens exactly
+  // (parser.test.ts / compare.test.ts for PoE2, poe1-golden.test.ts for PoE1) -- if
+  // this page and the suite disagree, the committed bundle is stale.
+  function wireAcceptance(dropId, outId, runChecks) {
+    var drop = document.getElementById(dropId);
+    var out = document.getElementById(outId);
+    drop.addEventListener('dragover', function (e) { e.preventDefault(); });
+    drop.addEventListener('drop', function (e) {
+      e.preventDefault();
+      var file = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!file) {
+        render([{ name: 'no file in the drop payload; drop the .filter file itself', pass: false }], out);
+        return;
       }
-
-      var parseA, parseA2, items, r;
-
-      push('the real filter parses: 293 active blocks (218 Show / 75 Hide)', function () {
-        parseA = FC.parseFilter(text).blocks;
-        parseA2 = FC.parseFilter(text).blocks;   // separate parse -- DIFFERENT objects
-        if (parseA === parseA2) throw new Error('two parses must never be the same array reference');
-        var active = parseA.filter(function (b) { return b.enabled; });
-        eq(active.length, 293, 'active blocks');
-        eq(active.filter(function (b) { return b.kind === 'Show'; }).length, 218, 'active Show');
-        eq(active.filter(function (b) { return b.kind === 'Hide'; }).length, 75, 'active Hide');
+      out.innerHTML = '<li>running…</li>';
+      file.text().then(function (text) {
+        var acc = [];
+        function push(name, fn) {
+          try { fn(); acc.push({ name: name, pass: true }); }
+          catch (err) { acc.push({ name: name, pass: false, error: err && err.message ? err.message : String(err) }); }
+        }
+        runChecks(text, push);
+        render(acc, out);
       });
+    });
+  }
 
-      push('1170 items derived, 6 of them pattern-items', function () {
-        items = FC.deriveItemSet([parseA, parseA2]).items;
-        eq(items.length, 1170, 'derived items');
-        eq(items.filter(function (i) { return i.isPattern; }).length, 6, 'pattern-items');
-      });
+  wireAcceptance('drop-poe2', 'acceptance-poe2', function (text, push) {
+    var parseA, parseA2, items, r;
 
-      push('ACCEPTANCE: the real filter vs a SEPARATE PARSE of itself -- zero differences, zero uncertainty', function () {
-        r = FC.compare(parseA, parseA2, items, FC.DEFAULT_CONTEXT);
-        eq(r.buckets.onlyTheirsShows.length, 0, 'onlyTheirsShows');
-        eq(r.buckets.onlyMineShows.length, 0, 'onlyMineShows');
-        eq(r.buckets.bothShowDiffer.length, 0, 'bothShowDiffer');
-        eq(r.buckets.bothHideSoundDiffer.length, 0, 'bothHideSoundDiffer');
-        eq(r.buckets.uncertain.length, 0, 'uncertain');
-        eq(r.boundExceededItems, 0, 'boundExceededItems');
-      });
+    push('detects as poe2', function () {
+      eq(FC.detectGame(text), 'poe2', 'detectGame');
+    });
 
-      push('and the pinned self-comparison split: 388 shown / 220 hidden / 562 visibility-unknowable', function () {
-        eq(r.totals, { mineShown: 388, theirsShown: 388, visibilityUnknowable: 562, uncertain: 0, total: 1170 }, 'totals');
-      });
+    push('the real filter parses: 293 active blocks (218 Show / 75 Hide)', function () {
+      parseA = FC.parseFilter(text).blocks;
+      parseA2 = FC.parseFilter(text).blocks;   // separate parse -- DIFFERENT objects
+      if (parseA === parseA2) throw new Error('two parses must never be the same array reference');
+      var active = parseA.filter(function (b) { return b.enabled; });
+      eq(active.length, 293, 'active blocks');
+      eq(active.filter(function (b) { return b.kind === 'Show'; }).length, 218, 'active Show');
+      eq(active.filter(function (b) { return b.kind === 'Hide'; }).length, 75, 'active Hide');
+    });
 
-      push('ACCEPTANCE: the rule diff of the real filter against itself is empty', function () {
-        var d = FC.ruleDiff(parseA, parseA2);
-        eq([d.available, d.added.length, d.removed.length, d.changed.length], [true, 0, 0, 0], 'rule diff');
-      });
+    push('1170 items derived, 6 of them pattern-items', function () {
+      items = FC.deriveItemSet([parseA, parseA2]).items;
+      eq(items.length, 1170, 'derived items');
+      eq(items.filter(function (i) { return i.isPattern; }).length, 6, 'pattern-items');
+    });
 
-      render(acc, out);
+    push('ACCEPTANCE: the real filter vs a SEPARATE PARSE of itself -- zero differences, zero uncertainty', function () {
+      r = FC.compare(parseA, parseA2, items, FC.DEFAULT_CONTEXT);
+      eq(r.buckets.onlyTheirsShows.length, 0, 'onlyTheirsShows');
+      eq(r.buckets.onlyMineShows.length, 0, 'onlyMineShows');
+      eq(r.buckets.bothShowDiffer.length, 0, 'bothShowDiffer');
+      eq(r.buckets.bothHideSoundDiffer.length, 0, 'bothHideSoundDiffer');
+      eq(r.buckets.uncertain.length, 0, 'uncertain');
+      eq(r.boundExceededItems, 0, 'boundExceededItems');
+    });
+
+    push('and the pinned self-comparison split: 388 shown / 220 hidden / 562 visibility-unknowable', function () {
+      eq(r.totals, { mineShown: 388, theirsShown: 388, visibilityUnknowable: 562, uncertain: 0, total: 1170 }, 'totals');
+    });
+
+    push('ACCEPTANCE: the rule diff of the real filter against itself is empty', function () {
+      var d = FC.ruleDiff(parseA, parseA2);
+      eq([d.available, d.added.length, d.removed.length, d.changed.length], [true, 0, 0, 0], 'rule diff');
+    });
+  });
+
+  wireAcceptance('drop-poe1', 'acceptance-poe1', function (text, push) {
+    var parseA, parseA2, items, r;
+
+    push('detects as poe1', function () {
+      eq(FC.detectGame(text), 'poe1', 'detectGame');
+    });
+
+    push('the real filter parses: 566 active blocks (450 Show / 116 Hide), EVERY line understood', function () {
+      var full = FC.parseFilter(text);
+      parseA = full.blocks;
+      parseA2 = FC.parseFilter(text).blocks;   // separate parse -- DIFFERENT objects
+      if (parseA === parseA2) throw new Error('two parses must never be the same array reference');
+      eq(full.unparsed.length, 0, 'unparsed lines');
+      var active = parseA.filter(function (b) { return b.enabled; });
+      eq(active.length, 566, 'active blocks');
+      eq(active.filter(function (b) { return b.kind === 'Show'; }).length, 450, 'active Show');
+      eq(active.filter(function (b) { return b.kind === 'Hide'; }).length, 116, 'active Hide');
+    });
+
+    push('2379 items derived; all 30 pattern sources expanded to concrete names (0 pattern-items remain)', function () {
+      var set = FC.deriveItemSet([parseA, parseA2]);
+      items = set.items;
+      eq(items.length, 2379, 'derived items');
+      eq(set.coverage.patterns, 30, 'pattern sources');
+      eq(set.coverage.patternsUnexpanded, 0, 'unexpanded patterns');
+      eq(items.filter(function (i) { return i.isPattern; }).length, 0, 'pattern-items remaining');
+    });
+
+    push('ACCEPTANCE: the real filter vs a SEPARATE PARSE of itself -- zero DIFFERENCES; PoE1\'s mod-fact density makes 736 rows honestly uncertain', function () {
+      r = FC.compare(parseA, parseA2, items, FC.DEFAULT_CONTEXT);
+      eq(r.buckets.onlyTheirsShows.length, 0, 'onlyTheirsShows');
+      eq(r.buckets.onlyMineShows.length, 0, 'onlyMineShows');
+      eq(r.buckets.bothShowDiffer.length, 0, 'bothShowDiffer');
+      eq(r.buckets.bothHideSoundDiffer.length, 0, 'bothHideSoundDiffer');
+      // 731 items exceed the 4096-world bound (115 distinct HasExplicitMod facts in
+      // this filter) and are REPORTED uncertain -- never silently sampled.
+      eq(r.buckets.uncertain.length, 736, 'uncertain');
+      eq(r.boundExceededItems, 731, 'boundExceededItems');
+    });
+
+    push('and the pinned self-comparison split: 938 shown / 1441 visibility-unknowable', function () {
+      eq(r.totals, { mineShown: 938, theirsShown: 938, visibilityUnknowable: 1441, uncertain: 736, total: 2379 }, 'totals');
+    });
+
+    push('ACCEPTANCE: the rule diff of the real filter against itself is empty', function () {
+      var d = FC.ruleDiff(parseA, parseA2);
+      eq([d.available, d.added.length, d.removed.length, d.changed.length], [true, 0, 0, 0], 'rule diff');
     });
   });
 })();

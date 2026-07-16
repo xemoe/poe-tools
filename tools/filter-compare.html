@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>PoE2 Filter Compare</title>
+<title>PoE Loot Filter Compare</title>
 <style>
   :root {
     --bg: #100f0c;
@@ -193,7 +193,7 @@
 <body>
 <header class="top">
   <div class="titlebar">
-    <h1>PoE2 Filter Compare</h1>
+    <h1>PoE Loot Filter Compare</h1>
     <span class="readonly"><b>Read-only</b> &mdash; this tool never writes, saves, or modifies any filter file</span>
   </div>
   <p class="sub">Drop your loot filter and someone else's below. Everything runs locally in this page; nothing is uploaded anywhere and nothing on disk is ever changed.</p>
@@ -225,6 +225,10 @@
       <summary>Advanced context (16 more fields &mdash; rarely touched, but each one can change what a filter does)</summary>
       <div class="ctxgrid" id="ctxAdvanced"></div>
     </details>
+    <details class="advanced">
+      <summary>PoE1 context (27 fields &mdash; only Path of Exile 1 filters ever read these)</summary>
+      <div class="ctxgrid" id="ctxPoe1"></div>
+    </details>
     <div class="ctxactions">
       <button type="button" id="btnCompare" class="primary">Compare now</button>
       <button type="button" id="btnReset">Reset to endgame defaults</button>
@@ -247,7 +251,7 @@
   <main id="viewOut" class="viewout"></main>
 
   <footer class="foot">
-    PoE2 Filter Compare &mdash; a local, read-only comparison tool. Engine: <code>tools/engine.bundle.js</code> (built from <code>src/engine/*.ts</code>). No network requests, no file writes.
+    PoE Loot Filter Compare &mdash; a local, read-only comparison tool for Path of Exile 1 and 2 filters. Engine: <code>tools/engine.bundle.js</code> (built from <code>src/engine/*.ts</code>). No network requests, no file writes.
   </footer>
 </div>
 
@@ -261,9 +265,10 @@
 
   // ------------------------------------------------------------------
   // Context field metadata. Values default straight from FC.DEFAULT_CONTEXT
-  // (evaluator.js) so there is exactly one source of truth for the 20
+  // (src/engine/evaluator.ts) so there is exactly one source of truth for the
   // context fields the engine understands -- adding a field there and here
-  // is the only place that ever needs updating.
+  // is the only place that ever needs updating. tools/tests.html pins the
+  // knob COUNT, so a field added to the engine but forgotten here is caught.
   // ------------------------------------------------------------------
   var CTX_FIELDS = [
     { id: 'ctxAreaLevel',           key: 'areaLevel',            label: 'Area level',             type: 'int',    group: 'primary' },
@@ -294,7 +299,38 @@
     // toggle from being live.
     { id: 'ctxBaseArmour',          key: 'baseArmour',              label: 'Base armour',             type: 'int',  group: 'adv' },
     { id: 'ctxBaseEvasion',         key: 'baseEvasion',             label: 'Base evasion',            type: 'int',  group: 'adv' },
-    { id: 'ctxBaseEnergyShield',    key: 'baseEnergyShield',        label: 'Base energy shield',      type: 'int',  group: 'adv' }
+    { id: 'ctxBaseEnergyShield',    key: 'baseEnergyShield',        label: 'Base energy shield',      type: 'int',  group: 'adv' },
+
+    // PoE1-only knobs, in their own panel: a PoE2 filter never reads them, and
+    // 27 extra rows would bury the fields PoE2 users actually touch.
+    { id: 'ctxMapTier',             key: 'mapTier',                 label: 'Map tier',                type: 'int',  group: 'poe1' },
+    { id: 'ctxLinkedSockets',       key: 'linkedSockets',           label: 'Linked sockets',          type: 'int',  group: 'poe1' },
+    { id: 'ctxCorruptedMods',       key: 'corruptedMods',           label: 'Corrupted mods',          type: 'int',  group: 'poe1' },
+    { id: 'ctxEnchantmentPassiveNum', key: 'enchantmentPassiveNum', label: 'Enchantment passives',    type: 'int',  group: 'poe1' },
+    { id: 'ctxMemoryStrands',       key: 'memoryStrands',           label: 'Memory strands',          type: 'int',  group: 'poe1' },
+    { id: 'ctxHasSearingExarchImplicit', key: 'hasSearingExarchImplicit', label: 'Searing Exarch implicit tier', type: 'int', group: 'poe1' },
+    { id: 'ctxHasEaterOfWorldsImplicit', key: 'hasEaterOfWorldsImplicit', label: 'Eater of Worlds implicit tier', type: 'int', group: 'poe1' },
+    { id: 'ctxBaseDefencePercentile', key: 'baseDefencePercentile', label: 'Base defence percentile', type: 'int',  group: 'poe1' },
+    { id: 'ctxBaseWard',            key: 'baseWard',                label: 'Base ward',               type: 'int',  group: 'poe1' },
+    { id: 'ctxFracturedItem',       key: 'fracturedItem',           label: 'Fractured',               type: 'bool', group: 'poe1' },
+    { id: 'ctxSynthesisedItem',     key: 'synthesisedItem',         label: 'Synthesised',             type: 'bool', group: 'poe1' },
+    { id: 'ctxReplica',             key: 'replica',                 label: 'Replica',                 type: 'bool', group: 'poe1' },
+    { id: 'ctxFoulborn',            key: 'foulborn',                label: 'Foulborn',                type: 'bool', group: 'poe1' },
+    { id: 'ctxZanaMemory',          key: 'zanaMemory',              label: 'Zana memory',             type: 'bool', group: 'poe1' },
+    { id: 'ctxHasImplicitMod',      key: 'hasImplicitMod',          label: 'Has implicit mod',        type: 'bool', group: 'poe1' },
+    { id: 'ctxHasCruciblePassiveTree', key: 'hasCruciblePassiveTree', label: 'Crucible passive tree', type: 'bool', group: 'poe1' },
+    { id: 'ctxTransfiguredGem',     key: 'transfiguredGem',         label: 'Transfigured gem',        type: 'bool', group: 'poe1' },
+    { id: 'ctxImbued',              key: 'imbued',                  label: 'Imbued',                  type: 'bool', group: 'poe1' },
+    { id: 'ctxScourged',            key: 'scourged',                label: 'Scourged',                type: 'bool', group: 'poe1' },
+    { id: 'ctxAlternateQuality',    key: 'alternateQuality',        label: 'Alternate quality',       type: 'bool', group: 'poe1' },
+    { id: 'ctxShaperItem',          key: 'shaperItem',              label: 'Shaper item',             type: 'bool', group: 'poe1' },
+    { id: 'ctxElderItem',           key: 'elderItem',               label: 'Elder item',              type: 'bool', group: 'poe1' },
+    { id: 'ctxBlightedMap',         key: 'blightedMap',             label: 'Blighted map',            type: 'bool', group: 'poe1' },
+    { id: 'ctxUberBlightedMap',     key: 'uberBlightedMap',         label: 'Uber blighted map',       type: 'bool', group: 'poe1' },
+    { id: 'ctxElderMap',            key: 'elderMap',                label: 'Elder map',               type: 'bool', group: 'poe1' },
+    { id: 'ctxShapedMap',           key: 'shapedMap',               label: 'Shaped map',              type: 'bool', group: 'poe1' },
+    { id: 'ctxGemQualityType',      key: 'gemQualityType',          label: 'Gem quality type',        type: 'enum', group: 'poe1',
+      options: ['Superior', 'Anomalous', 'Divergent', 'Phantasmal'] }
   ];
 
   var TABS = [
@@ -456,8 +492,8 @@
       return '<label class="ctxfield bool" for="' + f.id + '"><input type="checkbox" id="' + f.id + '"' +
         (def ? ' checked' : '') + '><span>' + esc(f.label) + '</span></label>';
     }
-    if (f.type === 'rarity') {
-      var opts = ['Normal', 'Magic', 'Rare', 'Unique'].map(function (o) {
+    if (f.type === 'rarity' || f.type === 'enum') {
+      var opts = (f.type === 'rarity' ? ['Normal', 'Magic', 'Rare', 'Unique'] : f.options).map(function (o) {
         return '<option value="' + o + '"' + (o === def ? ' selected' : '') + '>' + o + '</option>';
       }).join('');
       return '<label class="ctxfield" for="' + f.id + '"><span>' + esc(f.label) + '</span><select id="' + f.id + '">' + opts + '</select></label>';
@@ -468,8 +504,10 @@
   function buildCtxBar() {
     var primary = CTX_FIELDS.filter(function (f) { return f.group === 'primary'; });
     var adv = CTX_FIELDS.filter(function (f) { return f.group === 'adv'; });
+    var poe1 = CTX_FIELDS.filter(function (f) { return f.group === 'poe1'; });
     document.getElementById('ctxPrimary').innerHTML = primary.map(fieldHtml).join('');
     document.getElementById('ctxAdvanced').innerHTML = adv.map(fieldHtml).join('');
+    document.getElementById('ctxPoe1').innerHTML = poe1.map(fieldHtml).join('');
     CTX_FIELDS.forEach(function (f) {
       var el = document.getElementById(f.id);
       var evt = f.type === 'int' ? 'input' : 'change';
@@ -482,7 +520,7 @@
     CTX_FIELDS.forEach(function (f) {
       var el = document.getElementById(f.id);
       if (f.type === 'bool') ctx[f.key] = !!el.checked;
-      else if (f.type === 'rarity') ctx[f.key] = el.value;
+      else if (f.type === 'rarity' || f.type === 'enum') ctx[f.key] = el.value;
       else {
         var n = Number(el.value);
         ctx[f.key] = isNaN(n) ? 0 : n;
@@ -510,6 +548,10 @@
       state[slot] = {
         name: file.name,
         text: text,
+        // Which game the filter's own header banner says it is for -- null when
+        // there is no banner. Display + cross-game warning only; the engine
+        // itself is game-agnostic.
+        game: FC.detectGame(text),
         blocks: parsed.blocks,
         unparsed: parsed.unparsed,
         ambiguousDisabled: parsed.ambiguousDisabled,
@@ -575,7 +617,9 @@
       zone.classList.add('invalid'); zone.classList.remove('filled');
       return;
     }
+    var gameBadge = f.game === 'poe1' ? 'PoE1' : f.game === 'poe2' ? 'PoE2' : 'game unknown';
     body.innerHTML = '<div class="zone-name">' + esc(f.name) + '</div><div class="zone-meta">' +
+      '<b>' + gameBadge + '</b> &middot; ' +
       f.activeCount + ' active rule' + (f.activeCount === 1 ? '' : 's') +
       ' <span class="muted">(' + f.totalCount + ' total, ' + (f.totalCount - f.activeCount) + ' disabled)</span></div>' +
       '<div class="zone-swap muted">Click or drop to replace</div>';
@@ -716,6 +760,12 @@
       html += '<details class="banner quiet"><summary>' + ambigTotal +
         ' ambiguous line(s) inside disabled blocks (expected — not shown as errors)</summary>' +
         ambigListHtml('A', 'Yours') + ambigListHtml('B', 'Theirs') + '</details>';
+    }
+    if (state.A && state.B && state.A.looksLikeFilter && state.B.looksLikeFilter &&
+        state.A.game && state.B.game && state.A.game !== state.B.game) {
+      html += '<div class="banner warn"><b>These filters are for different games</b> — one is Path of Exile 1, ' +
+        'the other Path of Exile 2. The comparison still runs (nothing is blocked), but the differences below ' +
+        'mostly reflect the two games\' different items and rules, not choices either filter author made.</div>';
     }
     if (state.A && state.B && state.A.looksLikeFilter && state.B.looksLikeFilter && state.A.text === state.B.text) {
       html += '<div class="banner quiet">Both files have byte-identical contents — this is a self-comparison.</div>';
