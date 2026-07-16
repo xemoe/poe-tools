@@ -40,7 +40,35 @@
     hasVaalUniqueMod: false,
     baseArmour: 0,
     baseEvasion: 0,
-    baseEnergyShield: 0
+    baseEnergyShield: 0,
+    // --- PoE1 (same "plain endgame drop" preset: not a map, no special states) ---
+    mapTier: 0,
+    linkedSockets: 0,
+    corruptedMods: 0,
+    enchantmentPassiveNum: 0,
+    memoryStrands: 0,
+    hasSearingExarchImplicit: 0,
+    hasEaterOfWorldsImplicit: 0,
+    baseDefencePercentile: 0,
+    baseWard: 0,
+    fracturedItem: false,
+    synthesisedItem: false,
+    replica: false,
+    foulborn: false,
+    zanaMemory: false,
+    hasImplicitMod: false,
+    hasCruciblePassiveTree: false,
+    transfiguredGem: false,
+    imbued: false,
+    scourged: false,
+    alternateQuality: false,
+    shaperItem: false,
+    elderItem: false,
+    blightedMap: false,
+    uberBlightedMap: false,
+    elderMap: false,
+    shapedMap: false,
+    gemQualityType: "Superior"
   };
   var cmp = (a, op, b) => {
     switch (op) {
@@ -62,7 +90,10 @@
   };
   var boolMatch = (actual, c) => {
     if (c.values.length === 0) return "unknown";
-    return actual === (String(c.values[0]) === "True");
+    if (c.op && c.op !== "=" && c.op !== "==") return "unknown";
+    const v = String(c.values[0]);
+    if (v !== "True" && v !== "False") return "unknown";
+    return actual === (v === "True");
   };
   function matchCondition(c, item, ctx) {
     const hemFacts = item.hasExplicitModFacts;
@@ -152,13 +183,81 @@
         return cmp(ctx.itemLevel, c.op, Number(c.values[0]));
       case "Quality":
         return cmp(ctx.quality, c.op, Number(c.values[0]));
-      case "Sockets":
+      case "Sockets": {
+        if (c.values.some((v) => /[A-Za-z]/.test(v))) return "unknown";
         return cmp(ctx.sockets, c.op, Number(c.values[0]));
+      }
       case "StackSize":
         return cmp(ctx.stackSize, c.op, Number(c.values[0]));
       case "WaystoneTier":
         if (c.values.length === 0) return "unknown";
         return cmp(ctx.waystoneTier, c.op, Number(c.values[0]));
+      // ------------------------------------------------------------------ PoE1
+      case "MapTier":
+        if (c.values.length === 0) return "unknown";
+        return cmp(ctx.mapTier, c.op, Number(c.values[0]));
+      case "CorruptedMods": {
+        const actual = ctx.corrupted ? ctx.corruptedMods : 0;
+        return cmp(actual, c.op, Number(c.values[0]));
+      }
+      case "LinkedSockets":
+        return cmp(ctx.linkedSockets, c.op, Number(c.values[0]));
+      case "EnchantmentPassiveNum":
+        return cmp(ctx.enchantmentPassiveNum, c.op, Number(c.values[0]));
+      case "MemoryStrands":
+        return cmp(ctx.memoryStrands, c.op, Number(c.values[0]));
+      // Implicit TIERS, not booleans -- real filters write "HasSearingExarchImplicit >= 1".
+      case "HasSearingExarchImplicit":
+        return cmp(ctx.hasSearingExarchImplicit, c.op, Number(c.values[0]));
+      case "HasEaterOfWorldsImplicit":
+        return cmp(ctx.hasEaterOfWorldsImplicit, c.op, Number(c.values[0]));
+      case "BaseDefencePercentile":
+        return cmp(ctx.baseDefencePercentile, c.op, Number(c.values[0]));
+      case "BaseWard":
+        return cmp(ctx.baseWard, c.op, Number(c.values[0]));
+      case "FracturedItem":
+        return boolMatch(ctx.fracturedItem, c);
+      case "SynthesisedItem":
+        return boolMatch(ctx.synthesisedItem, c);
+      case "Replica":
+        return boolMatch(ctx.replica, c);
+      case "Foulborn":
+        return boolMatch(ctx.foulborn, c);
+      case "ZanaMemory":
+        return boolMatch(ctx.zanaMemory, c);
+      case "HasImplicitMod":
+        return boolMatch(ctx.hasImplicitMod, c);
+      case "HasCruciblePassiveTree":
+        return boolMatch(ctx.hasCruciblePassiveTree, c);
+      case "TransfiguredGem":
+        return boolMatch(ctx.transfiguredGem, c);
+      case "Imbued":
+        return boolMatch(ctx.imbued, c);
+      case "Scourged":
+        return boolMatch(ctx.scourged, c);
+      case "AlternateQuality":
+        return boolMatch(ctx.alternateQuality, c);
+      case "ShaperItem":
+        return boolMatch(ctx.shaperItem, c);
+      case "ElderItem":
+        return boolMatch(ctx.elderItem, c);
+      case "BlightedMap":
+        return boolMatch(ctx.blightedMap, c);
+      case "UberBlightedMap":
+        return boolMatch(ctx.uberBlightedMap, c);
+      case "ElderMap":
+        return boolMatch(ctx.elderMap, c);
+      case "ShapedMap":
+        return boolMatch(ctx.shapedMap, c);
+      case "GemQualityType":
+        if (c.values.length === 0 || c.op && c.op !== "=" && c.op !== "==") return "unknown";
+        return c.values.includes(ctx.gemQualityType);
+      // HasInfluence, SocketGroup, EnchantmentPassiveNode, HasEnchantment and
+      // ArchnemesisMod are recognized by the parser but depend on per-instance
+      // item data this engine has no model of. They land here on purpose; the
+      // parser marked those nodes `unevaluatable: true`, which is what routes
+      // the resulting uncertainty through compare.ts's honest-and-surfaced
+      // exemption instead of its engine-bug backstop.
       default:
         return "unknown";
     }
@@ -704,6 +803,7 @@
 
   // src/engine/parser.ts
   var CONDITIONS = /* @__PURE__ */ new Set([
+    // Shared + PoE2
     "AlwaysShow",
     "AnyEnchantment",
     "AreaLevel",
@@ -729,8 +829,52 @@
     "Width",
     "BaseArmour",
     "BaseEvasion",
-    "BaseEnergyShield"
+    "BaseEnergyShield",
+    // PoE1 (census of all 7 stock NeverSink 8.19.3 tiers, plus the stable
+    // documented keywords absent from that export). NeverSink keeps adding
+    // league-mechanic keywords -- a straggler is not a crash, it degrades to
+    // the unrecognized-keyword path below.
+    "AlternateQuality",
+    "ArchnemesisMod",
+    "BaseDefencePercentile",
+    "BaseWard",
+    "BlightedMap",
+    "CorruptedMods",
+    "ElderItem",
+    "ElderMap",
+    "EnchantmentPassiveNode",
+    "EnchantmentPassiveNum",
+    "Foulborn",
+    "FracturedItem",
+    "GemQualityType",
+    "HasCruciblePassiveTree",
+    "HasEaterOfWorldsImplicit",
+    "HasEnchantment",
+    "HasImplicitMod",
+    "HasInfluence",
+    "HasSearingExarchImplicit",
+    "Imbued",
+    "LinkedSockets",
+    "MapTier",
+    "MemoryStrands",
+    "Replica",
+    "Scourged",
+    "ShapedMap",
+    "ShaperItem",
+    "SocketGroup",
+    "SynthesisedItem",
+    "TransfiguredGem",
+    "UberBlightedMap",
+    "ZanaMemory"
   ]);
+  var UNDECIDABLE_CONDITIONS = /* @__PURE__ */ new Set([
+    "HasInfluence",
+    "SocketGroup",
+    "EnchantmentPassiveNode",
+    "HasEnchantment",
+    "ArchnemesisMod"
+  ]);
+  var socketsLetterForm = (keyword, values) => keyword === "Sockets" && values.some((v) => /[A-Za-z]/.test(v));
   var ACTIONS = /* @__PURE__ */ new Set([
     "SetFontSize",
     "SetTextColor",
@@ -771,7 +915,12 @@
     let v;
     while ((v = re.exec(rest)) !== null) values.push(v[1] !== void 0 ? v[1] : v[2]);
     const node = { keyword, op, values, line: lineNo, raw: line };
-    if (CONDITIONS.has(keyword)) return { kind: "condition", node };
+    if (CONDITIONS.has(keyword)) {
+      if (UNDECIDABLE_CONDITIONS.has(keyword) || socketsLetterForm(keyword, values)) {
+        node.unevaluatable = true;
+      }
+      return { kind: "condition", node };
+    }
     if (ACTIONS.has(keyword)) return { kind: "action", node };
     return { kind: "unrecognized", node };
   }

@@ -29,7 +29,7 @@ describe('final-review regressions (unit)', () => {
   // it either. BOTH channels went silent on a real difference.
   it('REGRESSION 1: two filters differing ONLY in an unrecognized keyword are NOT reported identical', () => {
     const mk = (n: number): string =>
-      'Show # $type->x $tier->a\n\tBaseType == "Gold"\n\tHasImplicitMod >= ' + n +
+      'Show # $type->x $tier->a\n\tBaseType == "Gold"\n\tFutureCondition >= ' + n +
       '\n\tSetFontSize 40\nHide # $type->y $tier->b\n\tBaseType == "Gold"\n';
     const A = parseFilter(mk(6)).blocks;
     const B = parseFilter(mk(1)).blocks;
@@ -46,7 +46,7 @@ describe('final-review regressions (unit)', () => {
   // styles are equal PRECISELY BECAUSE both walks skipped the same ambiguous block.
   it('REGRESSION 2: identical filters except red-vs-blue behind an undecidable condition are NOT reported bothShowSame', () => {
     const mk = (c: string): string =>
-      'Show\n\tBaseType == "Gold"\n\tHasImplicitMod >= 6\n\tSetTextColor ' + c +
+      'Show\n\tBaseType == "Gold"\n\tFutureCondition >= 6\n\tSetTextColor ' + c +
       '\n\tContinue\nShow\n\tBaseType == "Gold"\n';
     const A = parseFilter(mk('255 0 0 255')).blocks;
     const B = parseFilter(mk('0 0 255 255')).blocks;
@@ -276,7 +276,7 @@ describe('final-review regressions (unit)', () => {
   // unpinned colour may be.
   it('an UNPINNED drop sound on a hide/hide pair is uncertain -- never asserted equal, never asserted different', () => {
     const mk = (n: number): string =>
-      'Hide\n\tBaseType == "Gold"\n\tHasImplicitMod >= ' + n + '\n\tDisableDropSound True\n\tContinue\n' +
+      'Hide\n\tBaseType == "Gold"\n\tFutureCondition >= ' + n + '\n\tDisableDropSound True\n\tContinue\n' +
       'Hide\n\tBaseType == "Gold"\n';
     const A = parseFilter(mk(6)).blocks;
     const B = parseFilter(mk(1)).blocks;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  baseTypeKey, DEFAULT_CONTEXT, deriveItemSet, evaluate, parseFilter, UNDECIDABLE,
+  baseTypeKey, DEFAULT_CONTEXT, deriveItemSet, evaluate, matchCondition, parseFilter, UNDECIDABLE,
 } from '../../src/engine/index';
 import { EVAL_CTX, item, realFilterText } from './helpers';
 
@@ -437,5 +437,50 @@ describe('evaluator (golden, against the real filter)', () => {
     }
     expect(resolvedUncertain).toBe(0);
     expect(resolvedShow + resolvedHide).toBe(551);
+  });
+});
+
+describe('evaluator (PoE1 conditions)', () => {
+  const cond = (keyword: string, op: '==' | '>=' | '<=' | '=' | '>' | '<' | null, values: string[]) =>
+    ({ keyword, op, values, line: 1, raw: '' });
+
+  it('MapTier 0 means "not a map" -- tier-gated map rules fail rather than guess', () => {
+    const { blocks } = parseFilter('Show\n\tBaseType == "X"\n\tMapTier >= 14\nHide\n\tBaseType == "X"\n');
+    expect(evaluate(blocks, item('X'), EVAL_CTX).visibility).toBe('hide');
+    expect(evaluate(blocks, item('X'), { ...EVAL_CTX, mapTier: 16 }).visibility).toBe('show');
+  });
+
+  it('CorruptedMods enforces the corruption implication: uncorrupted => zero corrupted implicits', () => {
+    const { blocks } = parseFilter('Show\n\tBaseType == "X"\n\tCorruptedMods >= 1\nHide\n\tBaseType == "X"\n');
+    const withMods = { ...EVAL_CTX, corruptedMods: 2 };
+    expect(evaluate(blocks, item('X'), withMods).visibility).toBe('hide'); // corrupted is still false
+    expect(evaluate(blocks, item('X'), { ...withMods, corrupted: true }).visibility).toBe('show');
+  });
+
+  it('PoE1 boolean knobs answer from context; the defaults mean "plain item"', () => {
+    const { blocks } = parseFilter('Show\n\tBaseType == "X"\n\tReplica True\nHide\n\tBaseType == "X"\n');
+    expect(evaluate(blocks, item('X'), EVAL_CTX).visibility).toBe('hide');
+    expect(evaluate(blocks, item('X'), { ...EVAL_CTX, replica: true }).visibility).toBe('show');
+  });
+
+  it('Exarch/Eater implicit conditions are numeric TIERS, not booleans', () => {
+    const { blocks } = parseFilter('Show\n\tBaseType == "X"\n\tHasSearingExarchImplicit >= 1\nHide\n\tBaseType == "X"\n');
+    expect(evaluate(blocks, item('X'), EVAL_CTX).visibility).toBe('hide');
+    expect(evaluate(blocks, item('X'), { ...EVAL_CTX, hasSearingExarchImplicit: 4 }).visibility).toBe('show');
+  });
+
+  it('GemQualityType is bare membership; an ordering operator is an unhandled shape', () => {
+    const x = item('X');
+    expect(matchCondition(cond('GemQualityType', null, ['Anomalous', 'Divergent']), x, EVAL_CTX)).toBe(false);
+    expect(matchCondition(cond('GemQualityType', null, ['Superior']), x, EVAL_CTX)).toBe(true);
+    expect(matchCondition(cond('GemQualityType', '>=', ['Anomalous']), x, EVAL_CTX)).toBe('unknown');
+  });
+
+  it('a Sockets letter-form answers unknown; a boolean with a garbage shape answers unknown -- never a confident guess', () => {
+    const x = item('X');
+    expect(matchCondition(cond('Sockets', '>=', ['3WWW']), x, EVAL_CTX)).toBe('unknown');
+    expect(matchCondition(cond('Sockets', '>=', ['3']), x, EVAL_CTX)).toBe(false);
+    expect(matchCondition(cond('Mirrored', '>=', ['6']), x, EVAL_CTX)).toBe('unknown');
+    expect(matchCondition(cond('Mirrored', null, ['Perhaps']), x, EVAL_CTX)).toBe('unknown');
   });
 });

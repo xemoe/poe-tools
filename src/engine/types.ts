@@ -95,7 +95,12 @@ export interface Item {
 
 export type Rarity = 'Normal' | 'Magic' | 'Rare' | 'Unique';
 
-/** Everything a filter can ask about an item that is not derivable from its base name. */
+/**
+ * Everything a filter can ask about an item that is not derivable from its base
+ * name. One shape for BOTH games: a PoE1 knob simply never fires against a PoE2
+ * filter (the keyword does not occur) and vice versa, so the merged shape costs
+ * nothing and spares every consumer a per-game union type.
+ */
 export interface Context {
   areaLevel: number;
   itemLevel: number;
@@ -120,6 +125,38 @@ export interface Context {
   baseArmour: number;
   baseEvasion: number;
   baseEnergyShield: number;
+  // --- PoE1 ---
+  /** 0 means "not a map" -- the same convention as waystoneTier. */
+  mapTier: number;
+  linkedSockets: number;
+  /** Count of corrupted implicits. Implication enforced in the engine: uncorrupted => 0. */
+  corruptedMods: number;
+  enchantmentPassiveNum: number;
+  memoryStrands: number;
+  /** Implicit TIER (>= 1 in real filters), not a boolean. 0 means "has none". */
+  hasSearingExarchImplicit: number;
+  hasEaterOfWorldsImplicit: number;
+  baseDefencePercentile: number;
+  baseWard: number;
+  fracturedItem: boolean;
+  synthesisedItem: boolean;
+  replica: boolean;
+  foulborn: boolean;
+  zanaMemory: boolean;
+  hasImplicitMod: boolean;
+  hasCruciblePassiveTree: boolean;
+  transfiguredGem: boolean;
+  imbued: boolean;
+  scourged: boolean;
+  alternateQuality: boolean;
+  shaperItem: boolean;
+  elderItem: boolean;
+  blightedMap: boolean;
+  uberBlightedMap: boolean;
+  elderMap: boolean;
+  shapedMap: boolean;
+  /** Membership test like Rarity's bare form: Superior / Anomalous / Divergent / Phantasmal. */
+  gemQualityType: string;
 }
 
 /** RGBA, always canonicalised: `SetTextColor 255 0 0` and `... 255 0 0 255` are ONE colour. */

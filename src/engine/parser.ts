@@ -1,13 +1,50 @@
 // src/engine/parser.ts  (port of tools/engine/parser.js -- behaviour-preserving)
 import type { Block, Condition, Directive, Op, ParseResult, SourceLine, Tag } from './types';
 
+// ONE merged whitelist for both games. The parser is purely syntactic -- game
+// meaning lives in the evaluator -- and a second per-game profile would only
+// drift. Cross-game leakage is harmless: a keyword the GAME would reject still
+// parses here, and the evaluator answers honestly for it.
 const CONDITIONS = new Set([
+  // Shared + PoE2
   'AlwaysShow', 'AnyEnchantment', 'AreaLevel', 'BaseType', 'Class',
   'Corrupted', 'DropLevel', 'GemLevel', 'HasExplicitMod', 'HasVaalUniqueMod', 'Height', 'Identified',
   'IsVaalUnique', 'ItemLevel', 'Mirrored', 'Quality', 'Rarity', 'Sockets', 'StackSize',
   'TwiceCorrupted', 'UnidentifiedItemTier', 'WaystoneTier', 'Width',
   'BaseArmour', 'BaseEvasion', 'BaseEnergyShield',
+  // PoE1 (census of all 7 stock NeverSink 8.19.3 tiers, plus the stable
+  // documented keywords absent from that export). NeverSink keeps adding
+  // league-mechanic keywords -- a straggler is not a crash, it degrades to
+  // the unrecognized-keyword path below.
+  'AlternateQuality', 'ArchnemesisMod', 'BaseDefencePercentile', 'BaseWard', 'BlightedMap',
+  'CorruptedMods', 'ElderItem', 'ElderMap', 'EnchantmentPassiveNode', 'EnchantmentPassiveNum',
+  'Foulborn', 'FracturedItem', 'GemQualityType', 'HasCruciblePassiveTree', 'HasEaterOfWorldsImplicit',
+  'HasEnchantment', 'HasImplicitMod', 'HasInfluence', 'HasSearingExarchImplicit', 'Imbued',
+  'LinkedSockets', 'MapTier', 'MemoryStrands', 'Replica', 'Scourged', 'ShapedMap', 'ShaperItem',
+  'SocketGroup', 'SynthesisedItem', 'TransfiguredGem', 'UberBlightedMap', 'ZanaMemory',
 ]);
+
+// Recognized keywords whose truth depends on per-instance item data this engine
+// has no model of (which influences an item rolled, its socket COLORS, its
+// enchant/implicit mod names). They parse as ordinary conditions -- no "not
+// understood" banner, the block stays diffable, a definitely-false sibling still
+// rules the block out -- but each node is marked `unevaluatable: true` so that:
+//   - evaluate() treats the block as an unknown branch point via the normal
+//     matchCondition 'unknown' path, and
+//   - compare.ts's assertPinned recognizes the residual uncertainty as HONEST
+//     AND SURFACED (causedOnlyByUnevaluatable) instead of throwing its
+//     engine-bug backstop. Leaving the flag off is not a lenient choice, it is
+//     the BaseArmour crash: "Internal error", no results at all.
+const UNDECIDABLE_CONDITIONS = new Set([
+  'HasInfluence', 'SocketGroup', 'EnchantmentPassiveNode', 'HasEnchantment', 'ArchnemesisMod',
+]);
+
+// PoE1's `Sockets` accepts socket-color/group forms ("3WWW", "AA") alongside
+// plain numbers. A letter form depends on the item's actual rolled sockets --
+// same epistemic status as SocketGroup, decided per NODE, not per keyword,
+// so PoE2's (and PoE1's own) numeric `Sockets >= 3` stays fully evaluatable.
+const socketsLetterForm = (keyword: string, values: string[]): boolean =>
+  keyword === 'Sockets' && values.some((v) => /[A-Za-z]/.test(v));
 const ACTIONS = new Set([
   'SetFontSize', 'SetTextColor', 'SetBorderColor', 'SetBackgroundColor',
   'PlayEffect', 'MinimapIcon', 'CustomAlertSound', 'CustomAlertSoundOptional', 'PlayAlertSound',
@@ -66,7 +103,12 @@ function parseBody(line: string, lineNo: number): ParsedBody | null {
   let v: RegExpExecArray | null;
   while ((v = re.exec(rest)) !== null) values.push(v[1] !== undefined ? v[1] : v[2]);
   const node: Directive = { keyword, op, values, line: lineNo, raw: line };
-  if (CONDITIONS.has(keyword)) return { kind: 'condition', node };
+  if (CONDITIONS.has(keyword)) {
+    if (UNDECIDABLE_CONDITIONS.has(keyword) || socketsLetterForm(keyword, values)) {
+      node.unevaluatable = true;
+    }
+    return { kind: 'condition', node };
+  }
   if (ACTIONS.has(keyword)) return { kind: 'action', node };
   return { kind: 'unrecognized', node };
 }

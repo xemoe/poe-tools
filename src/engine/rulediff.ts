@@ -42,7 +42,7 @@ const countTypeTagged = (bs: Block[]): number => bs.filter(hasTypeTag).length;
 //
 // UNRECOGNIZED LINES ARE PART OF THE SIGNATURE (body lines this engine cannot read,
 // kept ON the block instead of dropped). Omitting them made this diff go SILENT on a
-// real change: two filters differing ONLY in `HasImplicitMod >= 6` vs `>= 1` -- a
+// real change: two filters differing ONLY in `FutureCondition >= 6` vs `>= 1` -- a
 // keyword the parser does not know -- reported zero changed rules, while the item-level
 // comparison, whose blocks had had the line deleted out from under them, reported no
 // difference either. Both channels silent on a real difference is the worst outcome

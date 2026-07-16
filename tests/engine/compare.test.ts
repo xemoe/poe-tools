@@ -335,3 +335,29 @@ describe('comparator (golden, against the real filter)', () => {
     expect(r.buckets.uncertain.length).toBe(0);
   });
 });
+
+describe('compare (PoE1 undecidable conditions)', () => {
+  // The BaseArmour crash shape, PoE1 edition: a keyword evaluate() answers 'unknown'
+  // for that compare() never enumerates as a world fact. The parser marks
+  // HasInfluence/SocketGroup nodes `unevaluatable: true`, so the residual uncertainty
+  // is honest-and-surfaced (causedOnlyByUnevaluatable) -- rows land in `uncertain`,
+  // the engine-bug backstop stays silent, and the UI keeps its results.
+  it('an influence-gated difference lands in uncertain -- it does NOT trip the engine-bug backstop', () => {
+    const A = parseFilter(
+      'Show\n\tBaseType == "Ring"\n\tHasInfluence Shaper\n\tSetFontSize 45\nHide\n\tBaseType == "Ring"\n',
+    ).blocks;
+    const B = parseFilter('Hide\n\tBaseType == "Ring"\n').blocks;
+    const r = compare(A, B, [item('Ring')], EVAL_CTX); // must not throw
+    expect(r.rows[0].bucket).toBe('uncertain');
+  });
+
+  it('a SocketGroup-gated style difference is uncertain -- not asserted equal, not a crash', () => {
+    const mk = (color: string): string =>
+      'Show\n\tBaseType == "Body"\n\tSocketGroup "RGB"\n\tSetTextColor ' + color +
+      '\n\tContinue\nShow\n\tBaseType == "Body"\n';
+    const A = parseFilter(mk('255 0 0')).blocks;
+    const B = parseFilter(mk('0 0 255')).blocks;
+    const r = compare(A, B, [item('Body')], EVAL_CTX);
+    expect(r.rows[0].bucket).toBe('uncertain');
+  });
+});

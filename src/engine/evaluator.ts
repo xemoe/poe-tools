@@ -12,7 +12,7 @@ import type {
 // and WaystoneTier are NOT in this set. They used to be, and that was measured to
 // destroy the tool: with TwiceCorrupted undecidable, a single early rule with no
 // Class/BaseType restriction at all ("TwiceCorrupted True" + "Rarity Rare",
-// 0.5/POE2_0_0_5.filter:424-426) "might match" every Rare item and poisoned 1117
+// poe2/0.5/POE2_0_0_5.filter:424-426) "might match" every Rare item and poisoned 1117
 // of 1170 items (95.5%) to 'uncertain'. These are context, not unknowns.
 //
 // AlwaysShow, UnidentifiedItemTier, GemLevel, DropLevel, Width, Height,
@@ -81,6 +81,16 @@ export const DEFAULT_CONTEXT: Context = {
   alwaysShow: false, unidentifiedItemTier: 0, gemLevel: 0, dropLevel: 0,
   width: 1, height: 1, isVaalUnique: false, hasVaalUniqueMod: false,
   baseArmour: 0, baseEvasion: 0, baseEnergyShield: 0,
+  // --- PoE1 (same "plain endgame drop" preset: not a map, no special states) ---
+  mapTier: 0, linkedSockets: 0, corruptedMods: 0, enchantmentPassiveNum: 0, memoryStrands: 0,
+  hasSearingExarchImplicit: 0, hasEaterOfWorldsImplicit: 0,
+  baseDefencePercentile: 0, baseWard: 0,
+  fracturedItem: false, synthesisedItem: false, replica: false, foulborn: false,
+  zanaMemory: false, hasImplicitMod: false, hasCruciblePassiveTree: false,
+  transfiguredGem: false, imbued: false, scourged: false, alternateQuality: false,
+  shaperItem: false, elderItem: false,
+  blightedMap: false, uberBlightedMap: false, elderMap: false, shapedMap: false,
+  gemQualityType: 'Superior',
 };
 
 const cmp = (a: number, op: Op, b: number): boolean => {
@@ -98,10 +108,16 @@ const cmp = (a: number, op: Op, b: number): boolean => {
 
 // Compares an item-state boolean (from context) against a bare True/False
 // condition value. A condition with NO value at all is malformed input --
-// 'unknown', never a guessed 'true'.
+// 'unknown', never a guessed 'true'. Same for a value that is not literally
+// True/False, or an ordering operator on a boolean: an UNHANDLED SHAPE must
+// answer 'unknown' (the Rarity rule). It used to coerce -- so garbage like
+// `SomeBool >= 6` compared `actual === false` and answered CONFIDENTLY.
 const boolMatch = (actual: boolean, c: Condition): Tri => {
   if (c.values.length === 0) return 'unknown';
-  return actual === (String(c.values[0]) === 'True');
+  if (c.op && c.op !== '=' && c.op !== '==') return 'unknown';
+  const v = String(c.values[0]);
+  if (v !== 'True' && v !== 'False') return 'unknown';
+  return actual === (v === 'True');
 };
 
 /** Returns true | false | 'unknown'. */
@@ -222,13 +238,72 @@ export function matchCondition(c: Condition, item: Item, ctx: Context): Tri {
     case 'AreaLevel': return cmp(ctx.areaLevel, c.op, Number(c.values[0]));
     case 'ItemLevel': return cmp(ctx.itemLevel, c.op, Number(c.values[0]));
     case 'Quality': return cmp(ctx.quality, c.op, Number(c.values[0]));
-    case 'Sockets': return cmp(ctx.sockets, c.op, Number(c.values[0]));
+    case 'Sockets': {
+      // PoE1 letter forms ("3WWW", "AA") depend on the item's actual rolled
+      // sockets -- no model exists, so the answer is honestly 'unknown'. The
+      // parser already marked such a node `unevaluatable: true` (which is what
+      // keeps compare.ts's assertPinned from treating this as an engine bug);
+      // this check is the evaluator's own belt to that suspender.
+      if (c.values.some((v) => /[A-Za-z]/.test(v))) return 'unknown';
+      return cmp(ctx.sockets, c.op, Number(c.values[0]));
+    }
     case 'StackSize': return cmp(ctx.stackSize, c.op, Number(c.values[0]));
     case 'WaystoneTier':
       // waystoneTier 0 means "not a waystone" -- tier-gated waystone rules correctly
       // fail to match rather than guessing.
       if (c.values.length === 0) return 'unknown';
       return cmp(ctx.waystoneTier, c.op, Number(c.values[0]));
+
+    // ------------------------------------------------------------------ PoE1
+    case 'MapTier':
+      // mapTier 0 means "not a map" -- the WaystoneTier convention.
+      if (c.values.length === 0) return 'unknown';
+      return cmp(ctx.mapTier, c.op, Number(c.values[0]));
+    case 'CorruptedMods': {
+      // Same engine-enforced implication as TwiceCorrupted: an item that is not
+      // corrupted has zero corrupted implicits, whatever ctx.corruptedMods says.
+      // Stock filters lean on this ("CorruptedMods 0" x28) -- without the
+      // implication, a default context could satisfy "CorruptedMods >= 1" gates.
+      const actual = ctx.corrupted ? ctx.corruptedMods : 0;
+      return cmp(actual, c.op, Number(c.values[0]));
+    }
+    case 'LinkedSockets': return cmp(ctx.linkedSockets, c.op, Number(c.values[0]));
+    case 'EnchantmentPassiveNum': return cmp(ctx.enchantmentPassiveNum, c.op, Number(c.values[0]));
+    case 'MemoryStrands': return cmp(ctx.memoryStrands, c.op, Number(c.values[0]));
+    // Implicit TIERS, not booleans -- real filters write "HasSearingExarchImplicit >= 1".
+    case 'HasSearingExarchImplicit': return cmp(ctx.hasSearingExarchImplicit, c.op, Number(c.values[0]));
+    case 'HasEaterOfWorldsImplicit': return cmp(ctx.hasEaterOfWorldsImplicit, c.op, Number(c.values[0]));
+    case 'BaseDefencePercentile': return cmp(ctx.baseDefencePercentile, c.op, Number(c.values[0]));
+    case 'BaseWard': return cmp(ctx.baseWard, c.op, Number(c.values[0]));
+    case 'FracturedItem': return boolMatch(ctx.fracturedItem, c);
+    case 'SynthesisedItem': return boolMatch(ctx.synthesisedItem, c);
+    case 'Replica': return boolMatch(ctx.replica, c);
+    case 'Foulborn': return boolMatch(ctx.foulborn, c);
+    case 'ZanaMemory': return boolMatch(ctx.zanaMemory, c);
+    case 'HasImplicitMod': return boolMatch(ctx.hasImplicitMod, c);
+    case 'HasCruciblePassiveTree': return boolMatch(ctx.hasCruciblePassiveTree, c);
+    case 'TransfiguredGem': return boolMatch(ctx.transfiguredGem, c);
+    case 'Imbued': return boolMatch(ctx.imbued, c);
+    case 'Scourged': return boolMatch(ctx.scourged, c);
+    case 'AlternateQuality': return boolMatch(ctx.alternateQuality, c);
+    case 'ShaperItem': return boolMatch(ctx.shaperItem, c);
+    case 'ElderItem': return boolMatch(ctx.elderItem, c);
+    case 'BlightedMap': return boolMatch(ctx.blightedMap, c);
+    case 'UberBlightedMap': return boolMatch(ctx.uberBlightedMap, c);
+    case 'ElderMap': return boolMatch(ctx.elderMap, c);
+    case 'ShapedMap': return boolMatch(ctx.shapedMap, c);
+    case 'GemQualityType':
+      // Bare membership like Rarity's bare form. No ordering exists among
+      // quality types, so an operator shape is unhandled -> 'unknown'.
+      if (c.values.length === 0 || (c.op && c.op !== '=' && c.op !== '==')) return 'unknown';
+      return c.values.includes(ctx.gemQualityType);
+
+    // HasInfluence, SocketGroup, EnchantmentPassiveNode, HasEnchantment and
+    // ArchnemesisMod are recognized by the parser but depend on per-instance
+    // item data this engine has no model of. They land here on purpose; the
+    // parser marked those nodes `unevaluatable: true`, which is what routes
+    // the resulting uncertainty through compare.ts's honest-and-surfaced
+    // exemption instead of its engine-bug backstop.
     default:
       return 'unknown';
   }
