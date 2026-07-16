@@ -1,4 +1,4 @@
-# PoE2 Filter DSL — reference for `0.5/POE2_0_0_5.filter`
+# PoE2 Filter DSL — reference for `poe2/0.5/POE2_0_0_5.filter`
 
 Everything below was verified against the current file. Counts are of **active** (non-commented) lines.
 
@@ -35,7 +35,7 @@ ItemLevel  Mirrored  Quality  Rarity  Sockets  StackSize  TwiceCorrupted
 UnidentifiedItemTier  WaystoneTier  Width
 ```
 
-**PoE1 keywords do not exist in PoE2** — `LinkedSockets`, `SocketGroup`, `ShaperItem`, `ElderItem`, `Replica` will make the client reject the filter. `BaseArmour` / `BaseEvasion` / `BaseEnergyShield` are valid but appear only inside commented-out blocks; leave them.
+**PoE1 keywords do not exist in PoE2** — `LinkedSockets`, `SocketGroup`, `ShaperItem`, `ElderItem`, `Replica` will make the **PoE2 client reject the filter**. (The repo's own tooling parses them since the PoE1 side was added — the engine whitelist is merged across games — so "the compare tool accepted it" is *not* evidence the PoE2 client will.) `BaseArmour` / `BaseEvasion` / `BaseEnergyShield` are valid but appear only inside commented-out blocks; leave them.
 
 ## Actions
 
@@ -73,7 +73,7 @@ Semantic palette: `0 240 190 255` mint = exotics/notable (34×, all `!exotics_*`
 
 ## Sounds
 
-The filter references exactly 7 mp3s. All are present in `0.5/`.
+The filter references exactly 7 mp3s. All are present in `poe2/0.5/`.
 
 | File | Active refs | Role |
 |------|-------------|------|
@@ -90,17 +90,17 @@ The filter references exactly 7 mp3s. All are present in `0.5/`.
 - **27 commented-out `#CustomAlertSound` lines** all sit inside fully-disabled `#Show` blocks. They are *not* user-muted sounds — stripping the `#` orphans a directive onto the previous block. Anchor counts on `^CustomAlertSound`.
 - **Built-in `PlayAlertSound` used only 4×**, all `PlayAlertSound 5 300`, on high-tier Waystone `Show`s (L3067, L3078, L3125, L3134). These are the only alerts that fire without an asset file — which is why maps still make noise when currency has gone silent.
 - 9 active `DisableDropSound True` (L1919, 2258, 3318, 4347, 4357, 4367, 4377, 4387, 5154).
-- Orphan mp3s in `0.5/`: `sound2_rag`, `sound3`, `sound4`, `sound5`, `sound7`, `sound8`, `Voiceline_Little_Princess_JP_072`. **`sound3/4/7/8` are referenced by `oMySelf.filter` in the game folder** — deleting them breaks that filter.
-- `0.5/ReadMe.txt` is the correct manifest. The copy in the game folder is **stale** (lists `5highmaps.mp3` and `Stefan Gold_2currency.mp3`, which have zero hits in this filter). Ignore it.
+- Orphan mp3s in `poe2/0.5/`: `sound2_rag`, `sound3`, `sound4`, `sound5`, `sound7`, `sound8`, `Voiceline_Little_Princess_JP_072`. **`sound3/4/7/8` are referenced by `oMySelf.filter` in the game folder** — deleting them breaks that filter.
+- `poe2/0.5/ReadMe.txt` is the correct manifest. The copy in the game folder is **stale** (lists `5highmaps.mp3` and `Stefan Gold_2currency.mp3`, which have zero hits in this filter). Ignore it.
 
 ## Semantics for automated analysis
 
-Rules `tools/engine/*.js` had to encode to reason about this filter correctly. Discovered the hard way; verified against the real file; exactly where a future analysis (human or automated) gets it wrong.
+Rules `src/engine/*.ts` had to encode to reason about this filter correctly. Discovered the hard way; verified against the real file; exactly where a future analysis (human or automated) gets it wrong.
 
 | Rule | Detail |
 |------|--------|
 | `Continue` breaks first-match-wins | See Ordering above. The block that decides an item's outcome is the first **match without a `Continue`** — not the first match. |
 | Bare `BaseType`/`Class` is substring, `==` is exact | See Operators above. A bare condition can match text no editor would expect — `BaseType "Omen "` (L3711) also substring-matches the weapon name "Omen Sceptre", not just omens. |
 | `HasExplicitMod >=N` is a mod **count**, not a numeric threshold | See Operators above. `HasExplicitMod >=7 "a" "o" "e" "u" "i" "y"` (L3063, L3109) means "7+ of these strings appear among the item's mods", not "some mod value >= 7". |
-| `Class == S` AND `BaseType == B` does **not** imply `B ⊆ S` | Co-occurrence of a name in a `BaseType ==` list is not evidence of its `Class` — the block simply never fires for a listed item that isn't also in `S`. Treating co-occurrence as class evidence produced 3 separate wrong design decisions during engine development (see `tools/engine/itemset.js`, "Class resolution" comment) before landing on: assert only when the class evidence is a singleton or consistently-nested set, else answer `unknown`. |
+| `Class == S` AND `BaseType == B` does **not** imply `B ⊆ S` | Co-occurrence of a name in a `BaseType ==` list is not evidence of its `Class` — the block simply never fires for a listed item that isn't also in `S`. Treating co-occurrence as class evidence produced 3 separate wrong design decisions during engine development (see `src/engine/itemset.ts`, "Class resolution" comment) before landing on: assert only when the class evidence is a singleton or consistently-nested set, else answer `unknown`. |
 | Two rules fire for (almost) every item of a rarity | L424 `TwiceCorrupted True` + `Rarity Rare`, no `BaseType`/`Class` — matches any twice-corrupted rare, regardless of item type. L1890 `AlwaysShow True` + `Rarity Normal Magic Rare` + `Class == [21 equipment classes]` — matches any Normal/Magic/Rare item of those 21 classes. Any per-item analysis that skips these two will be wrong for a large share of items. |

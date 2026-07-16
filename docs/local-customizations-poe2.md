@@ -1,4 +1,4 @@
-# Local customizations
+# Local customizations — PoE2
 
 FilterBlade re-downloads **overwrite `POE2_0_0_5.filter` wholesale**. Anything hand-edited into the file is lost.
 
@@ -25,6 +25,6 @@ Two things that look like local edits but are **not** — do not "fix" them:
 
 ## Sound bundle
 
-All 7 referenced mp3s are present in `0.5/`; it deploys cleanly to a fresh machine. `1maybevaluable.mp3`, `2currency.mp3`, and `6veryvaluable.mp3` were restored from the game folder after they were found missing.
+All 7 referenced mp3s are present in `poe2/0.5/`; it deploys cleanly to a fresh machine. `1maybevaluable.mp3`, `2currency.mp3`, and `6veryvaluable.mp3` were restored from the game folder after they were found missing.
 
-The 7 unreferenced mp3s in `0.5/` (`sound2_rag`, `sound3`, `sound4`, `sound5`, `sound7`, `sound8`, `Voiceline_Little_Princess_JP_072`) are unused by this filter but **`sound3/4/7/8` are used by `oMySelf.filter` in the game folder** — do not delete them.
+The 7 unreferenced mp3s in `poe2/0.5/` (`sound2_rag`, `sound3`, `sound4`, `sound5`, `sound7`, `sound8`, `Voiceline_Little_Princess_JP_072`) are unused by this filter but **`sound3/4/7/8` are used by `oMySelf.filter` in the game folder** — do not delete them.
