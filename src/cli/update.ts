@@ -30,17 +30,42 @@ import { basename, join } from 'node:path';
 
 import { compare } from '../engine/compare';
 import { DEFAULT_CONTEXT } from '../engine/evaluator';
+import { detectGame, type Game } from '../engine/game';
 import { deriveItemSet } from '../engine/itemset';
 import { parseFilter } from '../engine/parser';
 import type { Block, CompareResult, Directive, Row } from '../engine/types';
 
 // ---------------------------------------------------------------------------
-// Repo constants
+// Per-game repo layout. The game is chosen from the EXPORT being analyzed
+// (detectGame on its header), overridable with --game; everything else -- the
+// current filter, the stock bases, the sound folder -- follows from it.
 // ---------------------------------------------------------------------------
-export const CURRENT_REL = join('poe2', '0.5', 'POE2_0_0_5.filter');
-export const STOCK_DIR_REL = join('poe2', '0.5', 'neversink');
-/** Sounds resolve relative to the loaded .filter, and the bundle lives in poe2/0.5/. */
-export const SOUND_DIR_REL = join('poe2', '0.5');
+export interface GameConfig {
+  game: Game;
+  /** Display name, and the game folder the deploy instructions point at. */
+  label: string;
+  currentRel: string;
+  stockDirRel: string;
+  /** Sounds resolve relative to the loaded .filter, so this is the filter's own folder. */
+  soundDirRel: string;
+}
+
+export const GAME_CONFIGS: Record<Game, GameConfig> = {
+  poe2: {
+    game: 'poe2',
+    label: 'Path of Exile 2',
+    currentRel: join('poe2', '0.5', 'POE2_0_0_5.filter'),
+    stockDirRel: join('poe2', '0.5', 'neversink'),
+    soundDirRel: join('poe2', '0.5'),
+  },
+  poe1: {
+    game: 'poe1',
+    label: 'Path of Exile',
+    currentRel: join('poe1', '3.25', 'POE1_3_25.filter'),
+    stockDirRel: join('poe1', '3.25', 'neversink'),
+    soundDirRel: join('poe1', '3.25'),
+  },
+};
 
 // ---------------------------------------------------------------------------
 // Facets -- the unit of customization
@@ -539,6 +564,12 @@ export interface AnalyzeInput {
   /** mp3 filenames present in the sound folder. */
   soundFiles: string[];
   soundDir: string;
+  /**
+   * Where the report should tell the user to put a missing stock base. Optional
+   * because it is pure display text: falls back to `<soundDir>/neversink`, the
+   * layout both game configs actually use.
+   */
+  stockDirLabel?: string;
 }
 
 export interface ItemImpact {
@@ -553,6 +584,8 @@ export interface ItemImpactFailed {
 export interface Report {
   currentLabel: string;
   exportLabel: string;
+  /** Display path of the stock-base folder for THIS game -- used in guidance text. */
+  stockDirLabel: string;
   currentTier: string | null;
   exportTier: string | null;
   currentVersion: string | null;
@@ -614,6 +647,7 @@ export function analyze(input: AnalyzeInput): Report {
   > = {
     currentLabel: input.currentLabel,
     exportLabel: input.exportLabel,
+    stockDirLabel: input.stockDirLabel ?? join(input.soundDir, 'neversink'),
     currentTier,
     exportTier,
     currentVersion: headerField(input.currentText, 'VERSION'),
@@ -733,14 +767,14 @@ export function renderReport(r: Report, all: boolean): string {
     o.push('!! NO STOCK BASE -> TWO-WAY DIFF ONLY. AT-RISK DETECTION IS UNAVAILABLE. !!');
     o.push('');
     if (r.currentTier === null) o.push(`  The current filter declares no readable "# TYPE:" header.`);
-    else if (!r.stockOld) o.push(`  No stock base in ${STOCK_DIR_REL} declares TYPE "${r.currentTier}" (the current filter's tier).`);
+    else if (!r.stockOld) o.push(`  No stock base in ${r.stockDirLabel} declares TYPE "${r.currentTier}" (the current filter's tier).`);
     if (r.exportTier === null) o.push(`  The new export declares no readable "# TYPE:" header.`);
-    else if (!r.stockNew) o.push(`  No stock base in ${STOCK_DIR_REL} declares TYPE "${r.exportTier}" (the export's tier).`);
+    else if (!r.stockNew) o.push(`  No stock base in ${r.stockDirLabel} declares TYPE "${r.exportTier}" (the export's tier).`);
     o.push('');
     o.push('  Without the matching stock base there is no third point of reference, so this');
     o.push('  tool CANNOT tell your customizations apart from NeverSink\'s changes, and');
     o.push('  therefore cannot tell you whether an edit of yours was dropped. It will not');
-    o.push('  guess a tier. Add the matching stock base to ' + STOCK_DIR_REL + ' and re-run.');
+    o.push('  guess a tier. Add the matching stock base to ' + r.stockDirLabel + ' and re-run.');
     o.push('');
     o.push(THIN);
     o.push(`RAW CHANGES, CURRENT vs EXPORT (unattributed): ${r.twoWayChanges.length}`);
@@ -798,9 +832,10 @@ export function renderReport(r: Report, all: boolean): string {
     o.push(THIN);
     o.push(`   AT RISK, BUT WE CANNOT PROVE THEY ARE YOURS -- ${r.atRiskUnattributable.length}`);
     o.push(THIN);
+    const stockVer = r.stockOld ? (headerField(r.stockOld.text, 'VERSION') ?? 'fixed') : 'fixed';
     o.push('   These rule facets differ from stock in your current filter and do NOT differ');
     o.push('   the same way in the export. They are NOT counted in the exit code, because');
-    o.push('   the stock bases are a fixed NeverSink version (0.10.3) while your exports');
+    o.push(`   the stock bases are a fixed NeverSink version (${stockVer}) while your exports`);
     o.push('   carry a build stamp -- so a difference from stock here can equally be');
     o.push("   NeverSink's own economy re-tiering. We cannot distinguish. We do not guess.");
     o.push('');
@@ -831,7 +866,7 @@ export function renderReport(r: Report, all: boolean): string {
     o.push('   Facets that differ between your current filter and the export, MINUS every');
     o.push('   facet you had customized (those are section 1). What is left is what the');
     o.push('   update brings you -- or a new edit you just made on FilterBlade. Attribution');
-    o.push("   assumes NeverSink's build-to-build drift inside 0.10.3 is economy re-tiering,");
+    o.push(`   assumes NeverSink's build-to-build drift inside ${stockVer} is economy re-tiering,`);
     o.push('   not restyling or Show/Hide flips. That is an assumption, not a proof.');
     o.push('');
     if (r.theirChanges.length === 0) o.push('   NONE.');
@@ -960,19 +995,23 @@ export interface CliResult {
 }
 
 const USAGE = [
-  'usage: npm run update -- <path-to-new-export.filter> [--all]',
+  'usage: npm run update -- <path-to-new-export.filter> [--game poe1|poe2] [--all]',
   '',
   '  Three-way report: your current filter, the new FilterBlade export, and the',
   '  stock NeverSink base for the matching tier. Answers the one question a plain',
   '  diff cannot: did this update silently drop one of your customizations?',
+  '',
+  '  The game is read off the export\'s own header banner; --game overrides it',
+  '  (required only for an export with no banner). It selects which side of the',
+  '  repo is "current": poe2/... or poe1/...',
   '',
   '  --all   list every entry instead of the first few.',
   '',
   '  Never writes to a .filter.',
 ].join('\n');
 
-export function loadStockBases(root: string): StockBase[] {
-  const dir = join(root, STOCK_DIR_REL);
+export function loadStockBases(root: string, cfg: GameConfig): StockBase[] {
+  const dir = join(root, cfg.stockDirRel);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f) => f.toLowerCase().endsWith('.filter'))
@@ -983,39 +1022,84 @@ export function loadStockBases(root: string): StockBase[] {
     .filter((b) => b.tier !== '');
 }
 
-export function main(opts: CliOptions): CliResult {
-  const args = opts.argv.filter((a) => a !== '');
-  const all = args.includes('--all');
-  const positional = args.filter((a) => !a.startsWith('--'));
+const isGame = (v: string): v is Game => v === 'poe1' || v === 'poe2';
 
-  if (positional.length !== 1 || args.includes('--help') || args.includes('-h')) {
+export function main(opts: CliOptions): CliResult {
+  // --game takes a VALUE, so it cannot go through the generic "--flags are
+  // whatever starts with --" filter: its value token would land in positional.
+  const args = opts.argv.filter((a) => a !== '');
+  let gameArg: string | null = null;
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--game') {
+      gameArg = args[i + 1] ?? '';
+      i++;
+      continue;
+    }
+    if (a.startsWith('--game=')) {
+      gameArg = a.slice('--game='.length);
+      continue;
+    }
+    rest.push(a);
+  }
+  const all = rest.includes('--all');
+  const positional = rest.filter((a) => !a.startsWith('--'));
+
+  if (positional.length !== 1 || rest.includes('--help') || rest.includes('-h')) {
     return { output: USAGE, exitCode: positional.length === 1 ? 0 : 2 };
+  }
+  if (gameArg !== null && !isGame(gameArg)) {
+    return { output: `error: --game must be poe1 or poe2, got: ${gameArg}\n\n${USAGE}`, exitCode: 2 };
   }
 
   const exportPath = positional[0] as string;
   if (!existsSync(exportPath)) {
     return { output: `error: no such file: ${exportPath}\n\n${USAGE}`, exitCode: 2 };
   }
+  const exportText = readFileSync(exportPath, 'utf8');
 
-  const currentPath = join(opts.root, CURRENT_REL);
+  // The export names its own game in its header banner. No banner and no
+  // --game is a hard stop, not a default: silently assuming a game would
+  // three-way-diff the export against the WRONG side of the repo, and every
+  // line of the resulting report would be confident nonsense.
+  const detected = detectGame(exportText);
+  const game: Game | null = gameArg !== null && isGame(gameArg) ? gameArg : detected;
+  if (game === null) {
+    return {
+      output: `error: cannot tell which game this export targets (no header banner). Pass --game poe1|poe2.\n\n${USAGE}`,
+      exitCode: 2,
+    };
+  }
+  const cfg = GAME_CONFIGS[game];
+  // An explicit override that CONTRADICTS the export's own banner is almost
+  // certainly a mistyped flag -- proceed (the user was explicit), but say so.
+  const mismatch =
+    gameArg !== null && detected !== null && detected !== game
+      ? `warning: --game ${game} overrides the export's own header, which says ${detected}. ` +
+        'The report below compares across games and is almost certainly not what you want.\n\n'
+      : '';
+
+  const currentPath = join(opts.root, cfg.currentRel);
   if (!existsSync(currentPath)) {
     return { output: `error: the current filter is missing: ${currentPath}`, exitCode: 2 };
   }
 
-  const soundDir = join(opts.root, SOUND_DIR_REL);
+  const soundDir = join(opts.root, cfg.soundDirRel);
   const soundFiles = existsSync(soundDir)
     ? readdirSync(soundDir).filter((f) => f.toLowerCase().endsWith('.mp3'))
     : [];
 
   const report = analyze({
     currentText: readFileSync(currentPath, 'utf8'),
-    currentLabel: CURRENT_REL,
-    exportText: readFileSync(exportPath, 'utf8'),
+    currentLabel: cfg.currentRel,
+    exportText,
     exportLabel: basename(exportPath),
-    stockBases: loadStockBases(opts.root),
+    stockBases: loadStockBases(opts.root, cfg),
     soundFiles,
-    soundDir: SOUND_DIR_REL,
+    soundDir: cfg.soundDirRel,
+    stockDirLabel: cfg.stockDirRel,
   });
 
-  return { output: renderReport(report, all), exitCode: exitCodeFor(report) };
+  return { output: mismatch + renderReport(report, all), exitCode: exitCodeFor(report) };
 }

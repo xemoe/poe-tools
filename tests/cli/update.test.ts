@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  analyze, deriveCustomizations, exitCodeFor, findStock, normalizeTier, renderReport, soundIntegrity,
+  analyze, deriveCustomizations, exitCodeFor, findStock, GAME_CONFIGS, main, normalizeTier,
+  renderReport, soundIntegrity,
 } from '../../src/cli/update';
 import type { AnalyzeInput, StockBase } from '../../src/cli/update';
 import { parseFilter } from '../../src/engine/parser';
@@ -394,5 +395,51 @@ describe('item impact', () => {
     expect(b.onlyMineShows.map((row) => row.item.name)).toContain('Divine Orb');
     expect(b.onlyTheirsShows.map((row) => row.item.name)).not.toContain('Divine Orb');
     expect(renderReport(r, true)).toMatch(/NEWLY HIDDEN {3}\(your current filter shows, export hides\): 1/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// main()'s argument handling. Only the paths that need NO filesystem beyond
+// "this file does not exist" -- the per-game happy path is exercised by the
+// PoE1 golden suite against the real checked-in files.
+// ---------------------------------------------------------------------------
+describe('main: --game flag handling', () => {
+  it('rejects an unknown --game value before touching the filesystem', () => {
+    const r = main({ root: '.', argv: ['whatever.filter', '--game', 'banana'] });
+    expect(r.exitCode).toBe(2);
+    expect(r.output).toContain('--game must be poe1 or poe2');
+  });
+
+  it('consumes the --game VALUE token -- it must not leak into positionals', () => {
+    // With the value leaking, positional.length would be 2 and this would print
+    // plain usage instead of the no-such-file error.
+    const r = main({ root: '.', argv: ['--game', 'poe1', 'no-such-file-anywhere.filter'] });
+    expect(r.exitCode).toBe(2);
+    expect(r.output).toContain('no such file');
+  });
+
+  it('supports the --game=poe2 form', () => {
+    const r = main({ root: '.', argv: ['--game=poe2', 'no-such-file-anywhere.filter'] });
+    expect(r.exitCode).toBe(2);
+    expect(r.output).toContain('no such file');
+  });
+
+  it('usage names the flag', () => {
+    const r = main({ root: '.', argv: [] });
+    expect(r.exitCode).toBe(2);
+    expect(r.output).toContain('--game poe1|poe2');
+  });
+});
+
+describe('game configs', () => {
+  it('each game resolves its own side of the repo, and only that side', () => {
+    expect(GAME_CONFIGS.poe2.currentRel).toContain('poe2');
+    expect(GAME_CONFIGS.poe1.currentRel).toContain('poe1');
+    expect(GAME_CONFIGS.poe2.stockDirRel).toContain('neversink');
+    expect(GAME_CONFIGS.poe1.stockDirRel).toContain('neversink');
+    // Sounds resolve relative to the loaded .filter -- each soundDir is the
+    // folder its game's current filter sits in.
+    expect(GAME_CONFIGS.poe2.currentRel.startsWith(GAME_CONFIGS.poe2.soundDirRel)).toBe(true);
+    expect(GAME_CONFIGS.poe1.currentRel.startsWith(GAME_CONFIGS.poe1.soundDirRel)).toBe(true);
   });
 });
