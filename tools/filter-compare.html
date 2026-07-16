@@ -3,25 +3,316 @@
 <head>
 <meta charset="utf-8">
 <title>PoE Loot Filter Compare</title>
+<script>
+// Theme bootstrap. Runs before first paint so the saved theme applies with
+// no flash of the wrong colors. FC_THEMES is the single source of truth for
+// the theme list -- the picker in the header is built from it, and the CSS
+// below has one :root[data-theme=...] block per id (github-dark is the
+// bare :root default). localStorage can be unavailable on file:// in some
+// browsers; then the choice simply does not persist across loads.
+var FC_THEMES = [
+  { id: 'github-light',    label: 'GitHub Light',    kind: 'light' },
+  { id: 'one-light',       label: 'One Light',       kind: 'light' },
+  { id: 'solarized-light', label: 'Solarized Light', kind: 'light' },
+  { id: 'gruvbox-light',   label: 'Gruvbox Light',   kind: 'light' },
+  { id: 'rose-pine-dawn',  label: 'Rosé Pine Dawn',  kind: 'light' },
+  { id: 'github-dark',     label: 'GitHub Dark',     kind: 'dark' },
+  { id: 'dracula',         label: 'Dracula',         kind: 'dark' },
+  { id: 'one-dark',        label: 'One Dark',        kind: 'dark' },
+  { id: 'nord',            label: 'Nord',            kind: 'dark' },
+  { id: 'solarized-dark',  label: 'Solarized Dark',  kind: 'dark' }
+];
+(function () {
+  var saved = null;
+  try { saved = localStorage.getItem('fc-theme'); } catch (e) { /* no persistence; fall through to the default */ }
+  var known = FC_THEMES.some(function (t) { return t.id === saved; });
+  if (!known) {
+    saved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches)
+      ? 'github-light' : 'github-dark';
+  }
+  document.documentElement.setAttribute('data-theme', saved);
+})();
+</script>
 <style>
-  :root {
-    --bg: #100f0c;
-    --panel: #1b1913;
-    --panel2: #221f17;
-    --fg: #ecdfc4;
-    --dim: #9c9280;
-    --dimmer: #6f6857;
-    --line: #3c3826;
-    --accent: #c9a227;
-    --accent-fg: #171307;
-    --danger: #e0574a;
-    --danger-bg: #3a1712;
-    --danger-line: #6b2a20;
-    --warn: #e0b34a;
-    --warn-bg: #392c11;
-    --warn-line: #6b5320;
-    --quiet-bg: #201e17;
-    --good: #6bbf6b;
+  /* ---- themes ---------------------------------------------------------
+     Every color on the page lives in these variables. The default (no or
+     unknown data-theme) is GitHub Dark; a tiny script in <head> sets
+     data-theme before first paint from the saved choice or the OS
+     preference, so there is no flash of the wrong theme.
+     --chip-bg is the backdrop behind item chips whose filter sets no
+     background: filter colors assume the game's dark screen, so it stays
+     dark in every theme, light ones included.
+     --glyph-halo keeps white/yellow minimap glyphs and beams visible on
+     light backgrounds; dark themes set it transparent. */
+  :root { /* GitHub Dark (default) */
+    color-scheme: dark;
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel2: #21262d;
+    --fg: #e6edf3;
+    --dim: #8b949e;
+    --dimmer: #6e7681;
+    --line: #30363d;
+    --accent: #1f6feb;
+    --accent-fg: #ffffff;
+    --link: #58a6ff;
+    --danger: #f85149;
+    --danger-bg: #25171c;
+    --danger-line: #6b2b2b;
+    --danger-fg: #ffd8d3;
+    --warn: #d29922;
+    --warn-bg: #272215;
+    --warn-line: #533d11;
+    --warn-fg: #eed888;
+    --quiet-bg: #161b22;
+    --good: #3fb950;
+    --input-bg: #0d1117;
+    --row-hover: rgba(177,186,196,.07);
+    --chip-bg: #010409;
+    --glyph-halo: transparent;
+  }
+  :root[data-theme="github-light"] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --panel: #f6f8fa;
+    --panel2: #eaeef2;
+    --fg: #1f2328;
+    --dim: #59636e;
+    --dimmer: #818b98;
+    --line: #d1d9e0;
+    --accent: #0969da;
+    --accent-fg: #ffffff;
+    --link: #0969da;
+    --danger: #d1242f;
+    --danger-bg: #ffebe9;
+    --danger-line: #ffc1bc;
+    --danger-fg: #82071e;
+    --warn: #9a6700;
+    --warn-bg: #fff8c5;
+    --warn-line: #e0c46c;
+    --warn-fg: #7d4e00;
+    --quiet-bg: #f6f8fa;
+    --good: #1a7f37;
+    --input-bg: #ffffff;
+    --row-hover: rgba(31,35,40,.04);
+    --chip-bg: #24292f;
+    --glyph-halo: rgba(0,0,0,.45);
+  }
+  :root[data-theme="one-light"] {
+    color-scheme: light;
+    --bg: #fafafa;
+    --panel: #f0f0f1;
+    --panel2: #e5e5e6;
+    --fg: #383a42;
+    --dim: #696c77;
+    --dimmer: #a0a1a7;
+    --line: #dbdbdc;
+    --accent: #4078f2;
+    --accent-fg: #ffffff;
+    --link: #4078f2;
+    --danger: #e45649;
+    --danger-bg: #fbe5e2;
+    --danger-line: #f2b8b1;
+    --danger-fg: #a0281d;
+    --warn: #c18401;
+    --warn-bg: #f6eecd;
+    --warn-line: #e3cb80;
+    --warn-fg: #7c5500;
+    --quiet-bg: #f0f0f1;
+    --good: #50a14f;
+    --input-bg: #ffffff;
+    --row-hover: rgba(56,58,66,.04);
+    --chip-bg: #282c34;
+    --glyph-halo: rgba(0,0,0,.45);
+  }
+  :root[data-theme="solarized-light"] {
+    color-scheme: light;
+    --bg: #fdf6e3;
+    --panel: #eee8d5;
+    --panel2: #e5dec7;
+    --fg: #586e75;
+    --dim: #657b83;
+    --dimmer: #93a1a1;
+    --line: #d9d2ba;
+    --accent: #268bd2;
+    --accent-fg: #fdf6e3;
+    --link: #268bd2;
+    --danger: #dc322f;
+    --danger-bg: #f8ded7;
+    --danger-line: #eab6ac;
+    --danger-fg: #9d2016;
+    --warn: #b58900;
+    --warn-bg: #f6ecc4;
+    --warn-line: #dcc776;
+    --warn-fg: #6f5400;
+    --quiet-bg: #f5efdc;
+    --good: #859900;
+    --input-bg: #fdf6e3;
+    --row-hover: rgba(88,110,117,.05);
+    --chip-bg: #073642;
+    --glyph-halo: rgba(0,0,0,.4);
+  }
+  :root[data-theme="gruvbox-light"] {
+    color-scheme: light;
+    --bg: #fbf1c7;
+    --panel: #f2e5bc;
+    --panel2: #ebdbb2;
+    --fg: #3c3836;
+    --dim: #665c54;
+    --dimmer: #928374;
+    --line: #d5c4a1;
+    --accent: #b57614;
+    --accent-fg: #fbf1c7;
+    --link: #076678;
+    --danger: #cc241d;
+    --danger-bg: #f4d0c2;
+    --danger-line: #dda28d;
+    --danger-fg: #9d0006;
+    --warn: #b57614;
+    --warn-bg: #f1dfa2;
+    --warn-line: #d9bd6d;
+    --warn-fg: #7b4e0a;
+    --quiet-bg: #f4e8c1;
+    --good: #79740e;
+    --input-bg: #f9f5d7;
+    --row-hover: rgba(60,56,54,.05);
+    --chip-bg: #282828;
+    --glyph-halo: rgba(0,0,0,.4);
+  }
+  :root[data-theme="rose-pine-dawn"] {
+    color-scheme: light;
+    --bg: #faf4ed;
+    --panel: #fffaf3;
+    --panel2: #f2e9e1;
+    --fg: #575279;
+    --dim: #797593;
+    --dimmer: #9893a5;
+    --line: #dfdad9;
+    --accent: #907aa9;
+    --accent-fg: #fffaf3;
+    --link: #286983;
+    --danger: #b4637a;
+    --danger-bg: #f5dce2;
+    --danger-line: #e2b1be;
+    --danger-fg: #8a3d54;
+    --warn: #ea9d34;
+    --warn-bg: #f8e7cd;
+    --warn-line: #ecca92;
+    --warn-fg: #86541a;
+    --quiet-bg: #f4ede4;
+    --good: #286983;
+    --input-bg: #fffaf3;
+    --row-hover: rgba(87,82,121,.05);
+    --chip-bg: #1f1d2e;
+    --glyph-halo: rgba(0,0,0,.4);
+  }
+  :root[data-theme="dracula"] {
+    color-scheme: dark;
+    --bg: #282a36;
+    --panel: #21222c;
+    --panel2: #343746;
+    --fg: #f8f8f2;
+    --dim: #9ba2c0;
+    --dimmer: #6272a4;
+    --line: #44475a;
+    --accent: #bd93f9;
+    --accent-fg: #1e1f29;
+    --link: #8be9fd;
+    --danger: #ff5555;
+    --danger-bg: #3c262b;
+    --danger-line: #74404a;
+    --danger-fg: #ffc4c4;
+    --warn: #ffb86c;
+    --warn-bg: #3b3129;
+    --warn-line: #77603f;
+    --warn-fg: #ffe0b8;
+    --quiet-bg: #2b2d3a;
+    --good: #50fa7b;
+    --input-bg: #1e1f29;
+    --row-hover: rgba(248,248,242,.04);
+    --chip-bg: #191a21;
+    --glyph-halo: transparent;
+  }
+  :root[data-theme="one-dark"] {
+    color-scheme: dark;
+    --bg: #282c34;
+    --panel: #21252b;
+    --panel2: #2f343e;
+    --fg: #abb2bf;
+    --dim: #828997;
+    --dimmer: #5c6370;
+    --line: #3e4451;
+    --accent: #61afef;
+    --accent-fg: #1e222a;
+    --link: #61afef;
+    --danger: #e06c75;
+    --danger-bg: #3b262b;
+    --danger-line: #74424c;
+    --danger-fg: #f1c3c9;
+    --warn: #e5c07b;
+    --warn-bg: #3a3226;
+    --warn-line: #6f5f3c;
+    --warn-fg: #f0dcae;
+    --quiet-bg: #2c313a;
+    --good: #98c379;
+    --input-bg: #1e222a;
+    --row-hover: rgba(171,178,191,.05);
+    --chip-bg: #1b1f27;
+    --glyph-halo: transparent;
+  }
+  :root[data-theme="nord"] {
+    color-scheme: dark;
+    --bg: #2e3440;
+    --panel: #3b4252;
+    --panel2: #434c5e;
+    --fg: #eceff4;
+    --dim: #a5aec3;
+    --dimmer: #7b88a1;
+    --line: #4c566a;
+    --accent: #88c0d0;
+    --accent-fg: #2e3440;
+    --link: #88c0d0;
+    --danger: #bf616a;
+    --danger-bg: #43333a;
+    --danger-line: #7a4d57;
+    --danger-fg: #edc4ca;
+    --warn: #ebcb8b;
+    --warn-bg: #403b31;
+    --warn-line: #7c6f4c;
+    --warn-fg: #f4e3bc;
+    --quiet-bg: #353c4a;
+    --good: #a3be8c;
+    --input-bg: #272c36;
+    --row-hover: rgba(236,239,244,.04);
+    --chip-bg: #242933;
+    --glyph-halo: transparent;
+  }
+  :root[data-theme="solarized-dark"] {
+    color-scheme: dark;
+    --bg: #002b36;
+    --panel: #073642;
+    --panel2: #0e4250;
+    --fg: #93a1a1;
+    --dim: #839496;
+    --dimmer: #586e75;
+    --line: #12505e;
+    --accent: #268bd2;
+    --accent-fg: #fdf6e3;
+    --link: #268bd2;
+    --danger: #dc322f;
+    --danger-bg: #3a1417;
+    --danger-line: #77302c;
+    --danger-fg: #f2b8b2;
+    --warn: #b58900;
+    --warn-bg: #2e2a11;
+    --warn-line: #665c22;
+    --warn-fg: #e3cf8e;
+    --quiet-bg: #05323d;
+    --good: #859900;
+    --input-bg: #00212a;
+    --row-hover: rgba(147,161,161,.05);
+    --chip-bg: #00212a;
+    --glyph-halo: transparent;
   }
   * { box-sizing: border-box; }
   html, body { height: auto; }
@@ -33,7 +324,7 @@
   }
   code, .mono { font-family: ui-monospace, Consolas, "Cascadia Mono", monospace; }
   .page { max-width: 78rem; margin: 0 auto; padding: 0 1.25rem 3rem; }
-  a { color: var(--accent); }
+  a { color: var(--link); }
 
   header.top {
     padding: 1.1rem 1.25rem;
@@ -52,6 +343,11 @@
   }
   header.top .readonly b { color: var(--good); }
   header.top p.sub { margin: .35rem 0 0; color: var(--dim); font-size: .85rem; max-width: 78rem; }
+  .themebar { margin-left: auto; display: flex; align-items: center; gap: .4rem; font-size: .78rem; color: var(--dim); }
+  .themebar select {
+    background: var(--input-bg); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 6px; padding: .25rem .4rem; font: inherit; font-size: .8rem; cursor: pointer;
+  }
 
   section.block { margin-top: 1.25rem; }
   h2.h { font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 .5rem; }
@@ -90,7 +386,7 @@
   .ctxrow { display: flex; flex-wrap: wrap; gap: .85rem 1.1rem; align-items: end; }
   .ctxfield { display: flex; flex-direction: column; gap: .2rem; font-size: .78rem; color: var(--dim); }
   .ctxfield input[type=number], .ctxfield select {
-    background: #17150f; color: var(--fg); border: 1px solid var(--line);
+    background: var(--input-bg); color: var(--fg); border: 1px solid var(--line);
     border-radius: 5px; padding: .3rem .4rem; width: 7.5rem; font: inherit;
   }
   .ctxfield.bool { flex-direction: row; align-items: center; gap: .4rem; }
@@ -129,8 +425,8 @@
     border-radius: 8px; padding: .6rem .9rem; margin: .6rem 0; font-size: .88rem;
     border: 1px solid var(--line); background: var(--quiet-bg);
   }
-  .banner.error { background: var(--danger-bg); border-color: var(--danger-line); color: #ffd9d3; }
-  .banner.warn { background: var(--warn-bg); border-color: var(--warn-line); color: #ffe9bd; }
+  .banner.error { background: var(--danger-bg); border-color: var(--danger-line); color: var(--danger-fg); }
+  .banner.warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-fg); }
   .banner.quiet { color: var(--dim); font-size: .82rem; }
   .banner summary { cursor: pointer; }
   .banner ul { margin: .4rem 0 0; padding-left: 1.2rem; max-height: 14rem; overflow: auto; }
@@ -159,7 +455,7 @@
   table.rowtable { border-collapse: collapse; width: 100%; margin-top: .5rem; }
   table.rowtable th, table.rowtable td { border-bottom: 1px solid var(--line); padding: .45rem .6rem; text-align: left; vertical-align: top; }
   table.rowtable thead th { color: var(--dim); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
-  table.rowtable tbody tr:hover { background: rgba(255,255,255,.02); }
+  table.rowtable tbody tr:hover { background: var(--row-hover); }
 
   .chip {
     display: inline-block; padding: .12rem .55rem; border-radius: 4px;
@@ -172,8 +468,8 @@
   }
   .hide-chip { font-style: italic; }
   .marker { color: var(--warn); font-weight: 700; margin-left: .25rem; cursor: help; }
-  .mm-icon { margin-left: .4rem; cursor: help; }
-  .beam { display: inline-block; width: 5px; height: 14px; border-radius: 2px; margin-left: .4rem; vertical-align: middle; cursor: help; }
+  .mm-icon { margin-left: .4rem; cursor: help; text-shadow: 0 0 2px var(--glyph-halo); }
+  .beam { display: inline-block; width: 5px; height: 14px; border-radius: 2px; margin-left: .4rem; vertical-align: middle; cursor: help; box-shadow: 0 0 0 1px var(--glyph-halo); }
   .snd { margin-left: .4rem; }
   .tiny { font-size: .78rem; }
   .muted { color: var(--dim); }
@@ -195,6 +491,7 @@
   <div class="titlebar">
     <h1>PoE Loot Filter Compare</h1>
     <span class="readonly"><b>Read-only</b> &mdash; this tool never writes, saves, or modifies any filter file</span>
+    <label class="themebar" for="themeSelect">Theme <select id="themeSelect"></select></label>
   </div>
   <p class="sub">Drop your loot filter and someone else's below. Everything runs locally in this page; nothing is uploaded anywhere and nothing on disk is ever changed.</p>
 </header>
@@ -434,7 +731,10 @@
     }
     var s = outcome.style || {};
     var text = cssColor(s.textColor, 'rgb(200,200,200)');
-    var bg = cssColor(s.bgColor, 'transparent');
+    // Chips with no filter-set background get --chip-bg, a dark backdrop in
+    // every theme: filter colors are designed for the game's dark screen and
+    // would wash out on the light themes' page background.
+    var bg = cssColor(s.bgColor, 'var(--chip-bg)');
     var border = s.borderColor ? cssColor(s.borderColor, 'transparent') : 'rgba(255,255,255,.15)';
     var px = fontPx(s.fontSize);
     var label = item && item.name ? item.name : 'item';
@@ -1000,6 +1300,28 @@
 
   // ---- wiring / init ----------------------------------------------------
 
+  // The picker is built from FC_THEMES (declared in <head>, where the same
+  // list already chose the pre-paint theme) so the two can never disagree.
+  function buildThemePicker() {
+    var sel = document.getElementById('themeSelect');
+    var groups = { light: document.createElement('optgroup'), dark: document.createElement('optgroup') };
+    groups.light.label = 'Light';
+    groups.dark.label = 'Dark';
+    FC_THEMES.forEach(function (t) {
+      var opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = t.label;
+      groups[t.kind].appendChild(opt);
+    });
+    sel.appendChild(groups.light);
+    sel.appendChild(groups.dark);
+    sel.value = document.documentElement.getAttribute('data-theme');
+    sel.addEventListener('change', function () {
+      document.documentElement.setAttribute('data-theme', sel.value);
+      try { localStorage.setItem('fc-theme', sel.value); } catch (e) { /* theme still applies for this page load */ }
+    });
+  }
+
   function wireTabs() {
     TABS.forEach(function (t) {
       document.getElementById(t.id).addEventListener('click', function () {
@@ -1013,6 +1335,7 @@
   }
 
   function init() {
+    buildThemePicker();
     buildCtxBar();
     wireTabs();
     wireZone('zoneA', 'fileInputA', 'A');
