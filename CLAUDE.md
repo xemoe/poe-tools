@@ -40,7 +40,7 @@ newest; never edit an older one. The patch folders are **staging** — editing t
 | `src/ui/economy/*.tsx` | The economy-review page. Reuses the compare page's components (DropZone, OutcomeChip, ThemeToggle) + `react-data-table-component` themed via CSS-variable references (both themes from one theme object). |
 | `src/cli/update.ts` | The three-way FilterBlade update report (per-game via `GAME_CONFIGS` + `--game`/auto-detect). |
 | `src/cli/economy.ts` | The poe.ninja snapshot fetcher (per-game bucket lists + curated class hints in `GAME_APIS`; pure normalize/dedupe/render functions, `scripts/economy.mjs` owns process/network/writes). poe.ninja sends NO CORS headers — that is WHY this is a CLI and the browser loads committed snapshots. |
-| `tests/**/*.test.ts` | The suite: 218 tests (vitest). Goldens read BOTH real filters from disk. Economy tests use in-memory fixtures — never the committed data files (those regenerate). |
+| `tests/**/*.test.ts` | The suite: 222 tests (vitest). Goldens read BOTH real filters from disk. Economy tests use in-memory fixtures — never the committed data files (those regenerate). |
 
 ## Deploy (either game)
 
@@ -105,7 +105,7 @@ Commit before and after any edit to a `.filter` — git is the only undo. A diff
 | Every sound resolves | `grep -o '^CustomAlertSound "[^"]*"'` → confirm each file exists in the deploy folder |
 | Line endings intact | `git ls-files --eol -- '*.filter'` → the two current filters must read `i/crlf w/crlf attr/-text` |
 | Engine types | `npm run typecheck` (`tsc --noEmit`, strict) |
-| Engine tests | `npm test` — 218 vitest tests. Goldens read both real filters straight from disk; no drag-and-drop, no human |
+| Engine tests | `npm test` — 222 vitest tests. Goldens read both real filters straight from disk; no drag-and-drop, no human |
 | Shipped artifacts are fresh | `npm run verify:bundle` — rebuilds all four committed built `tools/` artifacts (engine/app/economy bundles + CSS) and fails if any is stale. Does NOT cover the `economy.<game>.js` data snapshots |
 | The bundle works where it ships | Open `tools/tests.html`, drop each game's real filter on its section. Only a browser can test the artifact |
 | Update survival report | `npm run update -- <new-export.filter> [--game poe1\|poe2]` — game auto-detected from the export's header |

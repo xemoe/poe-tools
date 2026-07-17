@@ -162,7 +162,17 @@ function lineContext(line: EconomyLine, base: Context): Context {
   }
   if (line.ninjaType === 'BlightedMap') ctx.blightedMap = true;
   if (line.ninjaType === 'BlightRavagedMap') ctx.uberBlightedMap = true;
-  if (line.ninjaType === 'ImbuedGem') ctx.imbued = true;
+  // Deliberately NOT pinning any gem-mechanic flag for the ImbuedGem bucket.
+  // Despite its poe.ninja name it is NOT the filter's `Imbued` item flag (that
+  // is an artefact/Voidstone concept); the bucket is a MIX of transfigured gems
+  // ("Spark of Unpredictability") and ordinary corrupted/high-quality gems
+  // ("Arc"). We cannot tell those apart per line -- " of " is not reliable
+  // ("Herald of Ash" is an ordinary gem) -- so pinning either `imbued` or
+  // `transfiguredGem` would be a confident wrong answer. Left at defaults, these
+  // evaluate honestly by Class + name + gemLevel/quality/corrupted, the facts we
+  // actually have. (Pinning ctx.imbued=true here made all 490 match the filter's
+  // ungated `Imbued True` artefact rule with the wrong style -- the exact
+  // confident-wrong failure the engine forbids.)
   // On BaseType lines poe.ninja's levelRequired IS the item-level bucket the
   // base is traded at (detailsId spells it out: "two-toned-boots-83-crusader").
   // On other buckets levelRequired is a requirement, not the item's level.

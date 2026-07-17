@@ -173,6 +173,20 @@ describe('dedupeLines (unit)', () => {
     expect(out).toHaveLength(3);
     expect(out.every((l) => l.variants === undefined)).toBe(true);
   });
+
+  it('collapses lines that differ ONLY by market variant (the headline behaviour)', () => {
+    // Two transfigured/support permutations of the same gem the filter cannot
+    // tell apart -> one row, tagged with the count. This is the whole reason
+    // ImbuedGem drops from ~16k lines to ~490.
+    const out = dedupeLines([
+      { ...base, variant: 'Added Chaos Damage', value: 8 },
+      { ...base, variant: 'Cast On Critical Strike', value: 20 },
+      { ...base, variant: 'Arcane Surge', value: 12 },
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0].value).toBe(20); // most valuable representative kept
+    expect(out[0].variants).toBe(3);
+  });
 });
 
 describe('data file round-trip (unit)', () => {
@@ -202,6 +216,32 @@ describe('data file round-trip (unit)', () => {
     expect(extractSnapshot('')).toBeNull();
     expect(extractSnapshot('window.FC_ECONOMY = {};')).toBeNull();
     expect(extractSnapshot(renderDataFile(snap).replace('"lines"', '"nope"'))).toBeNull();
+  });
+
+  it('a hostile league name cannot break out of the banner comment or inject code', () => {
+    // league comes from poe.ninja (untrusted) or --league. A `*/` must not
+    // terminate the banner comment, and no interpolated value may become
+    // executable JS. The file must stay a single parseable script whose payload
+    // still round-trips. (The JSON payload is separately safe via JSON.stringify.)
+    const hostile: EconomySnapshot = {
+      ...snap,
+      league: 'Evil*/globalThis.PWNED=1;/*\n</script> x',
+    };
+    const text = renderDataFile(hostile);
+    // The FIRST `*/` in the file must be the banner's own terminator (line 4).
+    // If the league's `*/` had survived, the first `*/` would land mid-banner
+    // and everything up to it would NOT reach the real "file:// safe)." tail.
+    const banner = text.slice(0, text.indexOf('*/'));
+    expect(banner).toContain('file:// safe).');
+    // The sanitizer ran: the hostile `*/` survives only in its neutralized
+    // `* /` form, and the newline was collapsed so the banner entry stays one line.
+    expect(banner).toContain('* /globalThis');
+    expect(banner).not.toMatch(/league=Evil\*\//);
+    // The whole file still parses as one script (a broken-out comment corrupts it).
+    expect(() => new Function(text)).not.toThrow();
+    // The DATA still round-trips: the hostile string is preserved verbatim inside
+    // the JSON payload (where it is inert), just neutralized in the banner.
+    expect(extractSnapshot(text)?.league).toBe(hostile.league);
   });
 });
 
@@ -271,6 +311,24 @@ describe('main with a stubbed fetch (integration, offline)', () => {
     expect(someFail.exitCode).toBe(0);
     expect(someFail.output).toContain('WARNING');
     expect(Object.keys(someFail.files)).toEqual(['economy.poe1.js']);
+    // The only surviving bucket (a stash overview) carries no pricing core, so
+    // the per-game fallback must fire: poe1 -> chaos / no rates.
+    const someSnap = extractSnapshot(someFail.files['economy.poe1.js']);
+    expect(someSnap?.primary).toBe('chaos');
+    expect(someSnap?.rates).toEqual({});
+
+    // poe2 fallback is a DIFFERENT primary ('divine'); pin it too.
+    const poe2Fallback = await main({
+      argv: ['--game', 'poe2'],
+      interRequestDelayMs: 0,
+      fetchImpl: stub((url) => {
+        if (url.endsWith('/leagues')) return [{ id: 'Standard', name: 'Standard' }];
+        if (url.includes('type=UniqueWeapons')) return { lines: POE2_STASH_UNIQUE.lines }; // no core
+        return { lines: [] };
+      }),
+    });
+    expect(poe2Fallback.exitCode).toBe(0);
+    expect(extractSnapshot(poe2Fallback.files['economy.poe2.js'])?.primary).toBe('divine');
 
     const allFail = await main({
       argv: ['--game', 'poe1'],
@@ -279,6 +337,7 @@ describe('main with a stubbed fetch (integration, offline)', () => {
     });
     expect(allFail.exitCode).toBe(1);
     expect(allFail.files).toEqual({});
+    expect(allFail.output).toContain('all buckets returned zero priced lines'); // new precise wording
   });
 
   it('bad arguments exit 2 with usage', async () => {

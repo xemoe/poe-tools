@@ -835,7 +835,6 @@
     }
     if (line.ninjaType === "BlightedMap") ctx.blightedMap = true;
     if (line.ninjaType === "BlightRavagedMap") ctx.uberBlightedMap = true;
-    if (line.ninjaType === "ImbuedGem") ctx.imbued = true;
     if (line.ninjaType === "BaseType" || line.ninjaType === "ClusterJewel") {
       if (line.levelRequired !== void 0 && line.levelRequired > 0) {
         ctx.itemLevel = line.levelRequired;

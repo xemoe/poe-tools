@@ -9,6 +9,7 @@
 // App.tsx's compare effect).
 import { useEffect, useMemo, useState } from "react"
 import DataTable from "react-data-table-component"
+import type { EconomySnapshot } from "../../engine/economy"
 import type { Game } from "../../engine/game"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -45,6 +46,10 @@ export function EconomyApp() {
 
   const game: Game | null = gameOverride ?? filter?.game ?? null
   const snapshot = useMemo(() => (game ? readSnapshot(game) : null), [game])
+  // The header/snapshot-card always show SOME snapshot (poe1 until a filter
+  // picks a game). Memoized on [game] so readSnapshot's full validation of the
+  // ~12k-line data does NOT re-run on every search keystroke's re-render.
+  const displaySnapshot = useMemo(() => snapshot ?? readSnapshot("poe1"), [snapshot])
 
   async function handleFile(file: File) {
     const loaded = await loadFilterFile(file)
@@ -267,14 +272,15 @@ export function EconomyApp() {
         </div>
         <p className="mx-auto mt-1.5 max-w-7xl text-sm text-muted-foreground">
           Drop a loot filter below to evaluate every priced item from poe.ninja against it. Everything runs
-          locally in this page; the prices are a committed snapshot ({snapshotSummary(game)}), not a live feed.
+          locally in this page; the prices are a committed snapshot ({snapshotSummary(displaySnapshot)}), not a
+          live feed.
         </p>
       </header>
 
       <div className="mx-auto max-w-7xl px-5 pb-12">
         <section className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <DropZone who="your" loaded={filter} onFile={(file) => void handleFile(file)} />
-          <SnapshotCard game={game} />
+          <SnapshotCard game={game} snapshot={displaySnapshot} />
         </section>
 
         {renderBody()}
@@ -290,16 +296,13 @@ export function EconomyApp() {
   )
 }
 
-function snapshotSummary(game: Game | null): string {
-  const g = game ?? "poe1"
-  const snap = readSnapshot(g)
+function snapshotSummary(snap: EconomySnapshot | null): string {
   if (!snap) return "no snapshot loaded"
   return `${snap.league}, ${new Date(snap.fetchedAt).toLocaleDateString()}`
 }
 
-function SnapshotCard({ game }: { game: Game | null }) {
-  const shown: Game = game ?? "poe1"
-  const snap = readSnapshot(shown)
+function SnapshotCard({ game, snapshot: snap }: { game: Game | null; snapshot: EconomySnapshot | null }) {
+  const shown: Game = snap?.game ?? game ?? "poe1"
   return (
     <div className="rounded-xl border bg-card px-5 py-4 text-sm">
       <div className="font-semibold">Price snapshot</div>
