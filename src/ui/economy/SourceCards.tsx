@@ -103,6 +103,7 @@ export function SourceCards({ rows, facetRows, active, unit, heat, mode, onToggl
               label={stat.source}
               count={count}
               totalLine={`${fmtValue(stat.value)} ${unit} total`}
+              medianLine={median !== undefined ? `med item ${fmtValue(median)} ${unit}` : undefined}
               swatch={swatch}
               selected={isActive}
               dim={count === 0}
@@ -120,6 +121,10 @@ interface SourceCardProps {
   label: string
   count: number
   totalLine: string
+  /** The median item price AS VISIBLE TEXT: it is what sets the tint, and
+   * color must never be the only channel carrying it (tooltips don't count --
+   * touch and screen-reader users never see a title attribute). */
+  medianLine?: string
   /** Heat tint + its AA-picked ink; absent = plain card tokens. */
   swatch?: HeatSwatch
   selected: boolean
@@ -130,7 +135,7 @@ interface SourceCardProps {
   onClick: () => void
 }
 
-function SourceCard({ label, count, totalLine, swatch, selected, dim, title, tabbable, onClick }: SourceCardProps) {
+function SourceCard({ label, count, totalLine, medianLine, swatch, selected, dim, title, tabbable, onClick }: SourceCardProps) {
   return (
     <button
       type="button"
@@ -139,7 +144,14 @@ function SourceCard({ label, count, totalLine, swatch, selected, dim, title, tab
       aria-pressed={selected}
       tabIndex={tabbable ? 0 : -1}
       data-source={label}
-      style={swatch ? { background: swatch.bg, color: swatch.ink } : undefined}
+      // A dim card's dashed edge must be visible ON ITS OWN TINT: the theme's
+      // border token sits at ~1:1 against mid/dark swatches (worst in dark
+      // mode), so the dash borrows the swatch's AA-picked ink instead.
+      style={
+        swatch
+          ? { background: swatch.bg, color: swatch.ink, ...(dim ? { borderColor: swatch.ink } : {}) }
+          : undefined
+      }
       className={cn(
         "flex cursor-pointer flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left",
         "transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-md",
@@ -152,13 +164,14 @@ function SourceCard({ label, count, totalLine, swatch, selected, dim, title, tab
         // edge + the visible 0. It still toggles -- selecting it and relaxing
         // another filter is a legitimate path.
         dim && "border-dashed",
-        dim && !swatch && "text-muted-foreground",
+        dim && !swatch && "border-muted-foreground text-muted-foreground",
       )}
     >
       <span className="max-w-full truncate text-xs font-medium">{label}</span>
       {/* Proportional figures on purpose: a standalone stat value, not a column. */}
       <b className="text-xl leading-tight">{count.toLocaleString()}</b>
       <span className="text-[11px]">{totalLine}</span>
+      {medianLine ? <span className="text-[11px]">{medianLine}</span> : null}
     </button>
   )
 }
