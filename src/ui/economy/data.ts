@@ -100,6 +100,29 @@ export function countBySource(
   )
 }
 
+/** Median item value per source over ALL rows -- it sets each source card's
+ * heat tint on the SAME scale as the table cells. Median, not mean or total:
+ * one mirror-tier outlier must not repaint a bucket of 1c items, and a sum
+ * would sit outside the per-item scale's domain (a different measure needs a
+ * different hue per the two-sequential-contexts rule). */
+export function medianBySource(
+  rows: readonly { line: Pick<EconomyLine, "ninjaType" | "value"> }[],
+): Map<string, number> {
+  const bySource = new Map<string, number[]>()
+  for (const r of rows) {
+    const values = bySource.get(r.line.ninjaType)
+    if (values) values.push(r.line.value)
+    else bySource.set(r.line.ninjaType, [r.line.value])
+  }
+  const medians = new Map<string, number>()
+  for (const [source, values] of bySource) {
+    const sorted = [...values].sort((a, b) => a - b)
+    const mid = Math.floor(sorted.length / 2)
+    medians.set(source, sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2)
+  }
+  return medians
+}
+
 export interface VerdictCounts {
   show: number
   hide: number

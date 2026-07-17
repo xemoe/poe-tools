@@ -54,11 +54,12 @@ export interface ColumnOptions {
   /** Needed because the heat ramp anchors flip in dark mode; the rest of the
    * table stays mode-agnostic via var() tokens. */
   mode: ThemeMode
-  /** Row-level shortcut into the same source filter the pills drive. */
+  /** Row-level shortcut into the same single-select source filter the cards
+   * drive: click focuses that source, click again clears. */
   onSourceClick: (source: string) => void
-  /** The current source selection, so a row's badge can SHOW that clicking it
-   * will remove (not add) its source -- a silent toggle would vanish the row. */
-  activeSources: readonly string[]
+  /** The focused source (null = all), so a row's badge can SHOW that clicking
+   * it will clear the focus -- a silent toggle would vanish the row. */
+  activeSource: string | null
 }
 
 export function buildColumns(snapshot: EconomySnapshot, opts: ColumnOptions): TableColumn<EconomyRow>[] {
@@ -93,17 +94,13 @@ export function buildColumns(snapshot: EconomySnapshot, opts: ColumnOptions): Ta
       sortable: true,
       selector: (row) => row.line.ninjaType,
       cell: (row) => {
-        const active = opts.activeSources.includes(row.line.ninjaType)
+        const active = opts.activeSource === row.line.ninjaType
         return (
           <button
             type="button"
             onClick={() => opts.onSourceClick(row.line.ninjaType)}
             aria-pressed={active}
-            title={
-              active
-                ? `Remove ${row.line.ninjaType} from the source filter`
-                : `Filter to ${row.line.ninjaType}`
-            }
+            title={active ? "Show every source again" : `Focus on ${row.line.ninjaType} only`}
             // Out of the tab order on purpose: 50 badges per page would bury a
             // keyboard user; the SourceCards pills are the keyboard path to
             // the exact same state.

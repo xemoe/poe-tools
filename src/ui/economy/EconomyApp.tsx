@@ -9,9 +9,9 @@
 // App.tsx's compare effect).
 //
 // Filtering is two-stage on purpose: preSource (verdict/search/min-value) then
-// the source selection, so the SourceCards pills can show faceted counts. The
-// Value column's heatmap (heat.ts) is scaled over ALL rows, per the
-// no-recolor-on-filter rule.
+// the single-select source focus, so the SourceCards strip can show faceted
+// counts. The Value column's heatmap (heat.ts) is scaled over ALL rows, per
+// the no-recolor-on-filter rule.
 import { useCallback, useEffect, useMemo, useState } from "react"
 import DataTable from "react-data-table-component"
 import type { EconomySnapshot } from "../../engine/economy"
@@ -49,9 +49,12 @@ export function EconomyApp() {
   const [fatalError, setFatalError] = useState<string | null>(null)
   const [query, setQuery] = useState("")
   const [verdict, setVerdict] = useState<Verdict>("all")
-  // Source (poe.ninja bucket) filter: multi-select, empty = all. Driven by the
-  // SourceCards pills AND the per-row Source badges -- one shared state.
-  const [sources, setSources] = useState<string[]>([])
+  // Source (poe.ninja bucket) filter: SINGLE-select -- clicking a card focuses
+  // that source alone, clicking it again clears back to all. One-at-a-time is
+  // the deliberate model (a click always answers "what is THIS market?");
+  // null = all sources. Driven by the SourceCards strip AND the per-row
+  // Source badges -- one shared state.
+  const [source, setSource] = useState<string | null>(null)
   const [minValue, setMinValue] = useState("")
   const mode = useThemeMode()
 
@@ -74,7 +77,7 @@ export function EconomyApp() {
     // the new table with only a forgotten input as the clue.
     setQuery("")
     setVerdict("all")
-    setSources([])
+    setSource(null)
     setMinValue("")
   }
 
@@ -111,18 +114,18 @@ export function EconomyApp() {
   // filters (recolor-on-filter would repaint survivors).
   const heat = useMemo(() => (rows ? buildHeatScale(rows.map((r) => r.line.value)) : null), [rows])
 
-  const toggleSource = useCallback((source: string) => {
-    setSources((prev) => (prev.includes(source) ? prev.filter((s) => s !== source) : [...prev, source]))
+  const toggleSource = useCallback((s: string) => {
+    setSource((prev) => (prev === s ? null : s))
   }, [])
 
   const columns = useMemo(
-    () => (snapshot ? buildColumns(snapshot, { heat, mode, onSourceClick: toggleSource, activeSources: sources }) : []),
-    [snapshot, heat, mode, toggleSource, sources],
+    () => (snapshot ? buildColumns(snapshot, { heat, mode, onSourceClick: toggleSource, activeSource: source }) : []),
+    [snapshot, heat, mode, toggleSource, source],
   )
 
   // Two-stage filtering: everything EXCEPT the source selection first, so the
-  // source pills can show faceted counts ("where does the current slice
-  // live?") while still letting more sources be added to the selection.
+  // source cards can show faceted counts ("where does the current slice
+  // live?") no matter which single source is focused.
   const preSource = useMemo(() => {
     if (!rows) return []
     const q = query.trim().toLowerCase()
@@ -137,11 +140,11 @@ export function EconomyApp() {
   }, [rows, query, verdict, minValue])
 
   const filtered = useMemo(
-    () => (sources.length === 0 ? preSource : preSource.filter((r) => sources.includes(r.line.ninjaType))),
-    [preSource, sources],
+    () => (source === null ? preSource : preSource.filter((r) => r.line.ninjaType === source)),
+    [preSource, source],
   )
 
-  const filtersActive = query !== "" || verdict !== "all" || sources.length > 0 || minValue !== ""
+  const filtersActive = query !== "" || verdict !== "all" || source !== null || minValue !== ""
 
   function renderBody() {
     if (!filter) {
@@ -199,7 +202,7 @@ export function EconomyApp() {
             <p className="mt-2 max-w-4xl text-sm text-muted-foreground">
               Uncertain means a rule depends on something this tool cannot know about the item — its mods,
               influence, or class — so the verdict is not claimed. Sort by value and filter to{" "}
-              <b>Hidden</b> to review what your filter is throwing away; click a source pill (or a row&rsquo;s
+              <b>Hidden</b> to review what your filter is throwing away; click a source card (or a row&rsquo;s
               Source badge) to focus on one market at a time.
             </p>
           </section>
@@ -239,7 +242,7 @@ export function EconomyApp() {
               onClick={() => {
                 setQuery("")
                 setVerdict("all")
-                setSources([])
+                setSource(null)
                 setMinValue("")
               }}
             >
@@ -255,10 +258,12 @@ export function EconomyApp() {
           <SourceCards
             rows={rows}
             facetRows={preSource}
-            active={sources}
+            active={source}
             unit={unitShort(snapshot.primary)}
+            heat={heat}
+            mode={mode}
             onToggle={toggleSource}
-            onClear={() => setSources([])}
+            onClear={() => setSource(null)}
           />
         ) : null}
 

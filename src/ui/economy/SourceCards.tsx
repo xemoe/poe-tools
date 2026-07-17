@@ -1,84 +1,112 @@
-// src/ui/economy/SourceCards.tsx -- the per-source counter strip: one pill per
-// poe.ninja bucket, click to focus the table on it (multi-select; empty
-// selection means "all"). This REPLACES the old Source dropdown -- same state,
-// but the counts are visible before you click.
+// src/ui/economy/SourceCards.tsx -- the per-source counter cards: one card per
+// poe.ninja bucket. Click to focus the table on THAT source alone; clicking it
+// again (or "All") clears. Single-select on purpose -- a click switches
+// markets, it never accumulates a multi-source union. This REPLACES the old
+// Source dropdown -- same state, but each source's count, total worth, and
+// price level are visible before you click.
 //
-// Two deliberate behaviors:
-// - Pill ORDER is frozen from the full row set (overall count desc), so pills
+// Deliberate behaviors:
+// - Card ORDER is frozen from the full row set (overall count desc), so cards
 //   never jump around while the user types in the search box.
-// - Pill COUNTS are faceted: they reflect every active filter EXCEPT the
+// - Card COUNTS are faceted: they reflect every active filter EXCEPT the
 //   source selection itself, so "filter to Hidden" turns the strip into
-//   "where do my hidden items live?", and adding a second source stays possible.
+//   "where do my hidden items live?", and switching to another source keeps
+//   an honest count on every card.
+// - Card TINT is the heat swatch of the source's MEDIAN item price on the SAME
+//   log scale as the table's Value column (data.ts medianBySource) -- one
+//   sequential context on the page, so a card and a cell in the same color
+//   mean the same price. Fixed per loaded filter, never per facet
+//   (no recolor-on-filter), with the ink AA-picked by heat.ts.
+// - SELECTION cannot ride on background color (the tint owns it): it is a
+//   primary ring with a surface offset, visible on every tint in both themes.
 //
 // Keyboard: the strip is ONE tab stop (a toolbar). Arrow keys / Home / End
-// move between pills -- PoE1 has 36 buckets, and 37 individual tab stops
+// move between cards -- PoE1 has 36 buckets, and 37 individual tab stops
 // would bury every control after the strip.
 import { useMemo } from "react"
 import type { KeyboardEvent } from "react"
 import { cn } from "@/lib/utils"
-import { countBySource, fmtValue } from "./data"
+import { countBySource, fmtValue, medianBySource } from "./data"
 import type { EconomyRow } from "./data"
+import { heatSwatch } from "./heat"
+import type { HeatScale, HeatSwatch } from "./heat"
+import type { ThemeMode } from "./useThemeMode"
 
 interface SourceCardsProps {
-  /** Every row of the loaded filter -- fixes the pill order. */
+  /** Every row of the loaded filter -- fixes the card order and tints. */
   rows: EconomyRow[]
   /** Rows surviving every filter except the source selection -- the counts. */
   facetRows: EconomyRow[]
-  active: string[]
+  /** The single focused source; null = all. */
+  active: string | null
   unit: string
+  /** The table's price scale; null degrades the cards to untinted. */
+  heat: HeatScale | null
+  mode: ThemeMode
   onToggle: (source: string) => void
   onClear: () => void
 }
 
-function movePillFocus(event: KeyboardEvent<HTMLDivElement>) {
+function moveCardFocus(event: KeyboardEvent<HTMLDivElement>) {
   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return
-  const pills = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button")]
-  const current = pills.indexOf(document.activeElement as HTMLButtonElement)
+  const cards = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button")]
+  const current = cards.indexOf(document.activeElement as HTMLButtonElement)
   if (current === -1) return
   event.preventDefault()
   const next =
     event.key === "Home" ? 0
-    : event.key === "End" ? pills.length - 1
-    : event.key === "ArrowRight" ? Math.min(current + 1, pills.length - 1)
+    : event.key === "End" ? cards.length - 1
+    : event.key === "ArrowRight" ? Math.min(current + 1, cards.length - 1)
     : Math.max(current - 1, 0)
-  pills[next].focus()
+  cards[next].focus()
 }
 
-export function SourceCards({ rows, facetRows, active, unit, onToggle, onClear }: SourceCardsProps) {
+export function SourceCards({ rows, facetRows, active, unit, heat, mode, onToggle, onClear }: SourceCardsProps) {
   const overall = useMemo(() => countBySource(rows), [rows])
+  const medians = useMemo(() => medianBySource(rows), [rows])
   const facet = useMemo(() => new Map(countBySource(facetRows).map((s) => [s.source, s])), [facetRows])
+  const totalValue = useMemo(() => overall.reduce((sum, s) => sum + s.value, 0), [overall])
 
   if (overall.length === 0) return null
 
   return (
-    <section className="mt-3" aria-label="Filter by source">
+    <section className="mt-4" aria-label="Filter by source">
+      <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">Sources</span>
+        {heat ? <span>cards tinted by each source&rsquo;s median item price — same scale as the Value heat</span> : null}
+      </div>
       <div
         role="toolbar"
-        aria-label="Source filter pills"
+        aria-label="Source filter cards"
         aria-orientation="horizontal"
-        onKeyDown={movePillFocus}
-        className="flex flex-wrap items-center gap-1.5"
+        onKeyDown={moveCardFocus}
+        className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2"
       >
-        <span className="mr-1 text-xs font-medium text-muted-foreground">Sources</span>
-        <SourcePill
+        <SourceCard
           label="All"
           count={facetRows.length}
-          selected={active.length === 0}
+          totalLine={`${fmtValue(totalValue)} ${unit} total`}
+          selected={active === null}
           title="Show every source"
           tabbable
           onClick={onClear}
         />
         {overall.map((stat) => {
-          const inFacet = facet.get(stat.source)
-          const count = inFacet?.count ?? 0
+          const count = facet.get(stat.source)?.count ?? 0
+          const median = medians.get(stat.source)
+          const swatch = heat && median !== undefined ? heatSwatch(heat.bin(median), mode) : undefined
+          const isActive = active === stat.source
+          const action = isActive ? "show every source again" : "focus the table on this source"
           return (
-            <SourcePill
+            <SourceCard
               key={stat.source}
               label={stat.source}
               count={count}
-              selected={active.includes(stat.source)}
+              totalLine={`${fmtValue(stat.value)} ${unit} total`}
+              swatch={swatch}
+              selected={isActive}
               dim={count === 0}
-              title={`${stat.source}: ${count.toLocaleString()} matching now · ${stat.count.toLocaleString()} total, ${fmtValue(stat.value)} ${unit} — click to ${active.includes(stat.source) ? "remove from" : "add to"} the source filter`}
+              title={`${stat.source}: ${count.toLocaleString()} matching now of ${stat.count.toLocaleString()} · worth ${fmtValue(stat.value)} ${unit}${median !== undefined ? ` · median item ${fmtValue(median)} ${unit} (sets the tint)` : ""} — click to ${action}`}
               onClick={() => onToggle(stat.source)}
             />
           )
@@ -88,18 +116,21 @@ export function SourceCards({ rows, facetRows, active, unit, onToggle, onClear }
   )
 }
 
-interface SourcePillProps {
+interface SourceCardProps {
   label: string
   count: number
+  totalLine: string
+  /** Heat tint + its AA-picked ink; absent = plain card tokens. */
+  swatch?: HeatSwatch
   selected: boolean
   dim?: boolean
   title: string
-  /** Only the first pill sits in the page's tab order; arrows do the rest. */
+  /** Only the first card sits in the page's tab order; arrows do the rest. */
   tabbable?: boolean
   onClick: () => void
 }
 
-function SourcePill({ label, count, selected, dim, title, tabbable, onClick }: SourcePillProps) {
+function SourceCard({ label, count, totalLine, swatch, selected, dim, title, tabbable, onClick }: SourceCardProps) {
   return (
     <button
       type="button"
@@ -107,27 +138,27 @@ function SourcePill({ label, count, selected, dim, title, tabbable, onClick }: S
       title={title}
       aria-pressed={selected}
       tabIndex={tabbable ? 0 : -1}
+      data-source={label}
+      style={swatch ? { background: swatch.bg, color: swatch.ink } : undefined}
       className={cn(
-        "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
+        "flex cursor-pointer flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left",
+        "transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-md",
         "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-        selected
-          ? "border-primary bg-primary text-primary-foreground hover:bg-primary/85"
-          : "bg-card hover:bg-accent hover:text-accent-foreground",
-        // A pill with nothing behind it under the current filters stays
-        // visible (stable strip) but recedes -- muted INK, not opacity, so it
-        // keeps WCAG AA while remaining clickable (selecting it + relaxing
-        // another filter is a legitimate path).
-        dim && !selected && "text-muted-foreground",
-        // A SELECTED pill whose facet count dropped to 0 (e.g. a search that
-        // matches nothing in it) must not look like one with matches: the
-        // dashed edge + its visible "0" say "selected, but empty right now".
-        dim && selected && "border-dashed border-primary-foreground/50",
+        !swatch && "bg-card",
+        // Selection = ring with a surface-colored offset, legible over any tint.
+        selected && "border-primary ring-2 ring-primary ring-offset-2 ring-offset-background",
+        // A card with nothing behind it under the current filters stays put
+        // (stable strip, its tint still means its price) but says so: dashed
+        // edge + the visible 0. It still toggles -- selecting it and relaxing
+        // another filter is a legitimate path.
+        dim && "border-dashed",
+        dim && !swatch && "text-muted-foreground",
       )}
     >
-      {label}
-      <span className={cn("tabular-nums", selected ? "text-primary-foreground/75" : "text-muted-foreground")}>
-        {count.toLocaleString()}
-      </span>
+      <span className="max-w-full truncate text-xs font-medium">{label}</span>
+      {/* Proportional figures on purpose: a standalone stat value, not a column. */}
+      <b className="text-xl leading-tight">{count.toLocaleString()}</b>
+      <span className="text-[11px]">{totalLine}</span>
     </button>
   )
 }
