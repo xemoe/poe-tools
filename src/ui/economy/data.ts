@@ -35,6 +35,11 @@ export function fmtValue(v: number): string {
   if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k`
   if (v >= 10) return v.toFixed(0)
   if (v >= 1) return v.toFixed(1)
+  // A positive price must never round to "0.00" -- it labels the floor of the
+  // heatmap's LOG legend, where zero is impossible by construction. toFixed
+  // with computed decimals, NOT toPrecision: toPrecision(1) flips to
+  // scientific notation ("1e-7") below 1e-6, which would garble the column.
+  if (v > 0 && v < 0.005) return v.toFixed(Math.min(100, -Math.floor(Math.log10(v))))
   return v.toFixed(2)
 }
 
@@ -62,6 +67,37 @@ export function factsFor(line: EconomyLine): string[] {
   if (line.variant && !/^\d/.test(line.variant)) out.push(line.variant)
   if (line.variants && line.variants > 1) out.push(`×${line.variants} variants`)
   return out
+}
+
+export interface SourceStat {
+  source: string
+  count: number
+  value: number
+}
+
+/** Per-source (poe.ninja bucket) row counts + summed value, sorted biggest
+ * count first (name breaks ties) so the source pills render in a stable,
+ * meaningful order. Structurally typed to just the fields it reads, so tests
+ * feed it minimal fixtures without faking whole EconomyRows. */
+export function countBySource(
+  rows: readonly { line: Pick<EconomyLine, "ninjaType" | "value"> }[],
+): SourceStat[] {
+  const bySource = new Map<string, SourceStat>()
+  for (const r of rows) {
+    const existing = bySource.get(r.line.ninjaType)
+    if (existing) {
+      bySource.set(r.line.ninjaType, {
+        ...existing,
+        count: existing.count + 1,
+        value: existing.value + r.line.value,
+      })
+    } else {
+      bySource.set(r.line.ninjaType, { source: r.line.ninjaType, count: 1, value: r.line.value })
+    }
+  }
+  return [...bySource.values()].sort(
+    (a, b) => b.count - a.count || a.source.localeCompare(b.source),
+  )
 }
 
 export interface VerdictCounts {

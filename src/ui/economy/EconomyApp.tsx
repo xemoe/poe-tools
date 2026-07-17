@@ -7,7 +7,12 @@
 // FC.buildEconomyEntries, then FC.evaluate per line (~1.8s for the full PoE1
 // snapshot, run one macrotask after the spinner paints, same pattern as
 // App.tsx's compare effect).
-import { useEffect, useMemo, useState } from "react"
+//
+// Filtering is two-stage on purpose: preSource (verdict/search/min-value) then
+// the source selection, so the SourceCards pills can show faceted counts. The
+// Value column's heatmap (heat.ts) is scaled over ALL rows, per the
+// no-recolor-on-filter rule.
+import { useCallback, useEffect, useMemo, useState } from "react"
 import DataTable from "react-data-table-component"
 import type { EconomySnapshot } from "../../engine/economy"
 import type { Game } from "../../engine/game"
@@ -27,8 +32,12 @@ import type { LoadedFilter } from "../lib/filter-file"
 import { buildColumns } from "./columns"
 import { countVerdicts, fmtValue, readSnapshot, unitShort } from "./data"
 import type { EconomyRow } from "./data"
+import { buildHeatScale, heatGradient } from "./heat"
+import type { HeatScale } from "./heat"
 import { rdtTheme } from "./rdtTheme"
+import { SourceCards } from "./SourceCards"
 import { useThemeMode } from "./useThemeMode"
+import type { ThemeMode } from "./useThemeMode"
 
 type Verdict = "all" | "show" | "hide" | "uncertain"
 
@@ -40,7 +49,9 @@ export function EconomyApp() {
   const [fatalError, setFatalError] = useState<string | null>(null)
   const [query, setQuery] = useState("")
   const [verdict, setVerdict] = useState<Verdict>("all")
-  const [bucket, setBucket] = useState("all")
+  // Source (poe.ninja bucket) filter: multi-select, empty = all. Driven by the
+  // SourceCards pills AND the per-row Source badges -- one shared state.
+  const [sources, setSources] = useState<string[]>([])
   const [minValue, setMinValue] = useState("")
   const mode = useThemeMode()
 
@@ -57,6 +68,14 @@ export function EconomyApp() {
     setGameOverride(null)
     setRows(null)
     setFatalError(null)
+    // A new filter starts a fresh review: every filter control resets. Stale
+    // state from the previous filter -- source names are per-game buckets, the
+    // search and min-value are per-game names/units -- could silently blank
+    // the new table with only a forgotten input as the clue.
+    setQuery("")
+    setVerdict("all")
+    setSources([])
+    setMinValue("")
   }
 
   // Same paint-then-block pattern as App.tsx's compare effect: passive effects
@@ -84,26 +103,45 @@ export function EconomyApp() {
     return () => clearTimeout(timer)
   }, [filter, snapshot])
 
-  const buckets = useMemo(() => (rows ? [...new Set(rows.map((r) => r.line.ninjaType))].sort() : []), [rows])
   const counts = useMemo(() => (rows ? countVerdicts(rows) : null), [rows])
-  const columns = useMemo(() => (snapshot ? buildColumns(snapshot) : []), [snapshot])
   const theme = useMemo(() => rdtTheme(mode), [mode])
 
-  const filtered = useMemo(() => {
+  // The price heat scale spans ALL rows of the loaded filter, never the
+  // filtered view -- a color must keep meaning the same price while the user
+  // filters (recolor-on-filter would repaint survivors).
+  const heat = useMemo(() => (rows ? buildHeatScale(rows.map((r) => r.line.value)) : null), [rows])
+
+  const toggleSource = useCallback((source: string) => {
+    setSources((prev) => (prev.includes(source) ? prev.filter((s) => s !== source) : [...prev, source]))
+  }, [])
+
+  const columns = useMemo(
+    () => (snapshot ? buildColumns(snapshot, { heat, mode, onSourceClick: toggleSource, activeSources: sources }) : []),
+    [snapshot, heat, mode, toggleSource, sources],
+  )
+
+  // Two-stage filtering: everything EXCEPT the source selection first, so the
+  // source pills can show faceted counts ("where does the current slice
+  // live?") while still letting more sources be added to the selection.
+  const preSource = useMemo(() => {
     if (!rows) return []
     const q = query.trim().toLowerCase()
     const min = Number(minValue)
     const hasMin = minValue.trim() !== "" && !Number.isNaN(min)
     return rows.filter((r) => {
       if (verdict !== "all" && r.outcome.visibility !== verdict) return false
-      if (bucket !== "all" && r.line.ninjaType !== bucket) return false
       if (hasMin && r.line.value < min) return false
       if (q && !r.line.name.toLowerCase().includes(q) && !r.line.baseType.toLowerCase().includes(q)) return false
       return true
     })
-  }, [rows, query, verdict, bucket, minValue])
+  }, [rows, query, verdict, minValue])
 
-  const filtersActive = query !== "" || verdict !== "all" || bucket !== "all" || minValue !== ""
+  const filtered = useMemo(
+    () => (sources.length === 0 ? preSource : preSource.filter((r) => sources.includes(r.line.ninjaType))),
+    [preSource, sources],
+  )
+
+  const filtersActive = query !== "" || verdict !== "all" || sources.length > 0 || minValue !== ""
 
   function renderBody() {
     if (!filter) {
@@ -161,7 +199,8 @@ export function EconomyApp() {
             <p className="mt-2 max-w-4xl text-sm text-muted-foreground">
               Uncertain means a rule depends on something this tool cannot know about the item — its mods,
               influence, or class — so the verdict is not claimed. Sort by value and filter to{" "}
-              <b>Hidden</b> to review what your filter is throwing away.
+              <b>Hidden</b> to review what your filter is throwing away; click a source pill (or a row&rsquo;s
+              Source badge) to focus on one market at a time.
             </p>
           </section>
         ) : null}
@@ -185,19 +224,6 @@ export function EconomyApp() {
               <SelectItem value="uncertain">Uncertain</SelectItem>
             </SelectContent>
           </Select>
-          <Select value={bucket} onValueChange={setBucket}>
-            <SelectTrigger className="w-44" aria-label="Source filter">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All sources</SelectItem>
-              {buckets.map((b) => (
-                <SelectItem key={b} value={b}>
-                  {b}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
           <Input
             value={minValue}
             onChange={(e) => setMinValue(e.target.value)}
@@ -213,7 +239,7 @@ export function EconomyApp() {
               onClick={() => {
                 setQuery("")
                 setVerdict("all")
-                setBucket("all")
+                setSources([])
                 setMinValue("")
               }}
             >
@@ -225,33 +251,47 @@ export function EconomyApp() {
           </span>
         </section>
 
-        <section className="fc-economy-table mt-3 overflow-hidden rounded-lg border">
-          <DataTable
-            columns={columns}
-            data={filtered}
-            keyField="id"
-            theme={theme}
-            colorMode={mode}
-            defaultSortFieldId="value"
-            defaultSortAsc={false}
-            pagination
-            paginationPerPage={50}
-            paginationRowsPerPageOptions={[25, 50, 100, 250]}
-            highlightOnHover
-            responsive
-            progressPending={evaluating}
-            progressComponent={
-              <div className="flex items-center gap-2.5 py-8 text-muted-foreground">
-                <Spinner aria-hidden /> Evaluating {snapshot.lines.length.toLocaleString()} priced items against
-                the filter…
-              </div>
-            }
-            noDataComponent={
-              <div className="py-8 text-muted-foreground">
-                {rows && rows.length > 0 ? "No items match the current search/filters." : "No items to show."}
-              </div>
-            }
+        {rows ? (
+          <SourceCards
+            rows={rows}
+            facetRows={preSource}
+            active={sources}
+            unit={unitShort(snapshot.primary)}
+            onToggle={toggleSource}
+            onClear={() => setSources([])}
           />
+        ) : null}
+
+        <section className="mt-3">
+          {heat ? <HeatLegend heat={heat} mode={mode} unit={unitShort(snapshot.primary)} /> : null}
+          <div className="fc-economy-table overflow-hidden rounded-lg border">
+            <DataTable
+              columns={columns}
+              data={filtered}
+              keyField="id"
+              theme={theme}
+              colorMode={mode}
+              defaultSortFieldId="value"
+              defaultSortAsc={false}
+              pagination
+              paginationPerPage={50}
+              paginationRowsPerPageOptions={[25, 50, 100, 250]}
+              highlightOnHover
+              responsive
+              progressPending={evaluating}
+              progressComponent={
+                <div className="flex items-center gap-2.5 py-8 text-muted-foreground">
+                  <Spinner aria-hidden /> Evaluating {snapshot.lines.length.toLocaleString()} priced items
+                  against the filter…
+                </div>
+              }
+              noDataComponent={
+                <div className="py-8 text-muted-foreground">
+                  {rows && rows.length > 0 ? "No items match the current search/filters." : "No items to show."}
+                </div>
+              }
+            />
+          </div>
         </section>
       </>
     )
@@ -318,6 +358,25 @@ function SnapshotCard({ game, snapshot: snap }: { game: Game | null; snapshot: E
           No committed snapshot for <b>{shown}</b>. Run <code className="font-mono">npm run economy</code>.
         </div>
       )}
+    </div>
+  )
+}
+
+// The heatmap's scale legend: without it the tint is just decoration. Log
+// scale, so the strip is labeled with the real domain ends, not lied about as
+// linear. Color is never the only channel -- the number sits in every cell.
+function HeatLegend({ heat, mode, unit }: { heat: HeatScale; mode: ThemeMode; unit: string }) {
+  return (
+    <div
+      className="mb-1.5 flex items-center justify-end gap-2 text-xs text-muted-foreground"
+      title="Cell tint in the Value column: log price scale across every priced item of the loaded filter (stable while filtering)"
+    >
+      <span>Value heat (log)</span>
+      <span className="tabular-nums">{fmtValue(heat.min)}</span>
+      <span aria-hidden className="h-2.5 w-28 rounded-full border" style={{ background: heatGradient(mode) }} />
+      <span className="tabular-nums">
+        {fmtValue(heat.max)} {unit}
+      </span>
     </div>
   )
 }
