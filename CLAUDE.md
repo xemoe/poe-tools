@@ -28,14 +28,19 @@ newest; never edit an older one. The patch folders are **staging** — editing t
 | Path | Role |
 |------|------|
 | `tools/filter-compare.html` | Compare two filters (either game; auto-detects, warns cross-game). Double-click. Thin shell: theme bootstrap + `#root` + the two script tags. |
+| `tools/economy-review.html` | Evaluate ONE filter (either game) against that game's poe.ninja price snapshot; data table of verdicts + values. Double-click. Loads engine → the two `economy.<game>.js` data files → `economy.bundle.js`, in that order. |
 | `tools/tests.html` | Smoke test of the *shipped engine bundle* in a real browser. One acceptance section per game. Not the suite. |
 | `tools/engine.bundle.js` | **Generated + committed.** The engine (global `FC`). Loaded FIRST. Never hand-edit. |
-| `tools/app.bundle.js` | **Generated + committed.** The React + shadcn/ui page, minified IIFE. Reads the global `FC`. Never hand-edit. |
-| `tools/app.css` | **Generated + committed.** Compiled Tailwind v4 CSS. Never hand-edit. |
-| `src/engine/*.ts` | The engine: parser, item-set, evaluator, comparator, rule diff, game detection. |
-| `src/ui/*.tsx` | The page: React app + shadcn/ui components (`src/ui/components/ui/`, managed by `npx shadcn add`). Tokens in `src/ui/app.css`. |
+| `tools/app.bundle.js` | **Generated + committed.** The React + shadcn/ui compare page, minified IIFE. Reads the global `FC`. Never hand-edit. |
+| `tools/economy.bundle.js` | **Generated + committed.** The economy-review page (React + react-data-table-component), minified IIFE. Reads `FC` + `FC_ECONOMY`. Never hand-edit. |
+| `tools/economy.poe1.js`, `tools/economy.poe2.js` | **Generated + committed DATA** (`npm run economy` — the repo's ONLY networked command). poe.ninja price snapshots as classic scripts defining `FC_ECONOMY.<game>`. `verify:bundle` does NOT check them (no "fresh" without refetching). Never hand-edit. |
+| `tools/app.css` | **Generated + committed.** Compiled Tailwind v4 CSS, shared by both pages (includes react-data-table-component's structural CSS). Never hand-edit. |
+| `src/engine/*.ts` | The engine: parser, item-set, evaluator, comparator, rule diff, game detection, economy mapping (`economy.ts`: poe.ninja line → evaluable Item/Context; Normal rarity pins `HasExplicitMod` false — a game rule, not a guess). |
+| `src/ui/*.tsx` | The compare page: React app + shadcn/ui components (`src/ui/components/ui/`, managed by `npx shadcn add`). Tokens in `src/ui/app.css`. |
+| `src/ui/economy/*.tsx` | The economy-review page. Reuses the compare page's components (DropZone, OutcomeChip, ThemeToggle) + `react-data-table-component` themed via CSS-variable references (both themes from one theme object). |
 | `src/cli/update.ts` | The three-way FilterBlade update report (per-game via `GAME_CONFIGS` + `--game`/auto-detect). |
-| `tests/**/*.test.ts` | The suite: 181 tests (vitest). Goldens read BOTH real filters from disk. |
+| `src/cli/economy.ts` | The poe.ninja snapshot fetcher (per-game bucket lists + curated class hints in `GAME_APIS`; pure normalize/dedupe/render functions, `scripts/economy.mjs` owns process/network/writes). poe.ninja sends NO CORS headers — that is WHY this is a CLI and the browser loads committed snapshots. |
+| `tests/**/*.test.ts` | The suite: 218 tests (vitest). Goldens read BOTH real filters from disk. Economy tests use in-memory fixtures — never the committed data files (those regenerate). |
 
 ## Deploy (either game)
 
@@ -88,9 +93,10 @@ Commit before and after any edit to a `.filter` — git is the only undo. A diff
 
 **There IS an npm toolchain for `src/` + `tests/` — for DEVELOPMENT ONLY.** The distinction is the whole point, and breaking it breaks the tool:
 
-- Developing needs npm: `typescript`, `vitest`, `esbuild` for the engine; `react`, `react-dom`, `tailwindcss`, `@tailwindcss/cli`, `radix-ui`, `lucide-react`, `class-variance-authority`, `clsx`, `tailwind-merge`, `tw-animate-css` for the UI (all devDependencies; shadcn/ui components are vendored source under `src/ui/components/ui/`, added via `npx shadcn@latest add`).
-- **Running the browser tool needs nothing installed.** `tools/filter-compare.html` must keep opening by double-click on a bare machine. That is why `npm run build` produces **three committed artifacts** — `tools/engine.bundle.js` and `tools/app.bundle.js` (classic-script IIFEs: TypeScript compiles to ES modules and `type="module"` **dies on `file://`**) and `tools/app.css` (compiled Tailwind). Script ORDER matters: engine first (defines global `FC`), app second (reads it). Never point the HTML at `src/`, never make the pages load modules, never delete a committed artifact, no CDN tags.
+- Developing needs npm: `typescript`, `vitest`, `esbuild` for the engine; `react`, `react-dom`, `tailwindcss`, `@tailwindcss/cli`, `radix-ui`, `lucide-react`, `react-data-table-component`, `class-variance-authority`, `clsx`, `tailwind-merge`, `tw-animate-css` for the UI (all devDependencies; shadcn/ui components are vendored source under `src/ui/components/ui/`, added via `npx shadcn@latest add`).
+- **Running the browser tools needs nothing installed.** Both pages must keep opening by double-click on a bare machine. That is why `npm run build` produces **four committed artifacts** — `tools/engine.bundle.js`, `tools/app.bundle.js` and `tools/economy.bundle.js` (classic-script IIFEs: TypeScript compiles to ES modules and `type="module"` **dies on `file://`**) and `tools/app.css` (compiled Tailwind, shared by both pages). Script ORDER matters: engine first (defines global `FC`), then on economy-review the `economy.<game>.js` data files (define `FC_ECONOMY`), page bundle LAST. Never point the HTML at `src/`, never make the pages load modules, never delete a committed artifact, no CDN tags.
 - Edited `src/engine/*.ts`, `src/ui/*` or `src/ui/app.css`? Run `npm run build` and **commit the artifacts too**, or the page a user double-clicks runs stale code. `npm run verify:bundle` is what catches that.
+- **The browser pages make zero network requests — the data comes to THEM.** poe.ninja sends no CORS headers, so `npm run economy` (Node, the repo's only networked command) fetches the price snapshots and commits them as `tools/economy.<game>.js`. Never add a fetch to a page; refresh the snapshot instead.
 - **`tools/` and `src/` are read-only w.r.t. filters.** They only ever read `.filter` files, never write one — a tool that wrote to the user's live game config could destroy work irrecoverably. Tests that need a modified filter build the variant **in memory**, never on disk.
 
 | Check | How |
@@ -99,10 +105,11 @@ Commit before and after any edit to a `.filter` — git is the only undo. A diff
 | Every sound resolves | `grep -o '^CustomAlertSound "[^"]*"'` → confirm each file exists in the deploy folder |
 | Line endings intact | `git ls-files --eol -- '*.filter'` → the two current filters must read `i/crlf w/crlf attr/-text` |
 | Engine types | `npm run typecheck` (`tsc --noEmit`, strict) |
-| Engine tests | `npm test` — 181 vitest tests. Goldens read both real filters straight from disk; no drag-and-drop, no human |
-| Shipped artifacts are fresh | `npm run verify:bundle` — rebuilds all three committed `tools/` artifacts and fails if any is stale |
+| Engine tests | `npm test` — 218 vitest tests. Goldens read both real filters straight from disk; no drag-and-drop, no human |
+| Shipped artifacts are fresh | `npm run verify:bundle` — rebuilds all four committed built `tools/` artifacts (engine/app/economy bundles + CSS) and fails if any is stale. Does NOT cover the `economy.<game>.js` data snapshots |
 | The bundle works where it ships | Open `tools/tests.html`, drop each game's real filter on its section. Only a browser can test the artifact |
 | Update survival report | `npm run update -- <new-export.filter> [--game poe1\|poe2]` — game auto-detected from the export's header |
+| Economy snapshots fresh | `npm run economy [-- --game poe1\|poe2 [--league "<name>"]]` — **the ONLY networked command in the repo** (poe.ninja; league auto-picked from its leagues endpoint). Rewrites `tools/economy.<game>.js`; commit them like the bundles. The browser pages themselves still make zero network requests |
 
 Upstream updates (either game): commit first, drop the new FilterBlade export over the old file, then `npm run update` + `git diff` to see exactly what NeverSink changed and whether any local edit was lost.
 

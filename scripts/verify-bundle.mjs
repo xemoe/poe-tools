@@ -7,8 +7,8 @@
 // zero-install. This check is what stops them rotting.
 import { existsSync, readFileSync } from 'node:fs';
 import {
-  APP_BUNDLE_PATH, APP_CSS_PATH, BUNDLE_PATH,
-  buildAppBundleText, buildBundleText, buildCssText,
+  APP_BUNDLE_PATH, APP_CSS_PATH, BUNDLE_PATH, ECONOMY_BUNDLE_PATH,
+  buildAppBundleText, buildBundleText, buildCssText, buildEconomyBundleText,
 } from './build.mjs';
 
 // Compare CRLF-insensitively: git may check an artifact out with native line
@@ -18,8 +18,12 @@ const norm = (s) => s.replace(/\r\n/g, '\n');
 const ARTIFACTS = [
   { name: 'tools/engine.bundle.js', path: BUNDLE_PATH, fresh: await buildBundleText() },
   { name: 'tools/app.bundle.js', path: APP_BUNDLE_PATH, fresh: await buildAppBundleText() },
+  { name: 'tools/economy.bundle.js', path: ECONOMY_BUNDLE_PATH, fresh: await buildEconomyBundleText() },
   { name: 'tools/app.css', path: APP_CSS_PATH, fresh: buildCssText() },
 ];
+// tools/economy.<game>.js are NOT checked here: they are DATA snapshots written
+// by `npm run economy` (network), not builds of committed source -- there is no
+// "fresh" to compare against without fetching poe.ninja again.
 
 let failed = false;
 for (const { name, path, fresh } of ARTIFACTS) {

@@ -6,6 +6,7 @@
 // keep opening by double-click with nothing installed. That property is the whole
 // reason the bundle is a committed artifact.
 import { compare } from './compare';
+import { buildEconomyEntries, convertValue, isEconomySnapshot } from './economy';
 import {
   baseTypeKey, DEFAULT_CONTEXT, evaluate, hasExplicitModKey, matchCondition, UNDECIDABLE,
 } from './evaluator';
@@ -26,6 +27,9 @@ export const FC = {
   DEFAULT_CONTEXT,
   UNDECIDABLE,
   detectGame,
+  buildEconomyEntries,
+  convertValue,
+  isEconomySnapshot,
 };
 
 export type EngineApi = typeof FC;
@@ -35,8 +39,10 @@ const globalScope = globalThis as unknown as { FC?: EngineApi };
 globalScope.FC = FC;
 
 export {
-  baseTypeKey, compare, DEFAULT_CONTEXT, deriveItemSet, detectGame, evaluate, hasExplicitModKey,
-  matchCondition, parseFilter, ruleDiff, UNDECIDABLE,
+  baseTypeKey, buildEconomyEntries, compare, convertValue, DEFAULT_CONTEXT, deriveItemSet,
+  detectGame, evaluate, hasExplicitModKey, isEconomySnapshot, matchCondition, parseFilter,
+  ruleDiff, UNDECIDABLE,
 };
+export type { EconomyEntry, EconomyLine, EconomySnapshot } from './economy';
 export type { Game } from './game';
 export type * from './types';

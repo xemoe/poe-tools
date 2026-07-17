@@ -9,7 +9,8 @@
     "verify:bundle": "node scripts/verify-bundle.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "update": "node scripts/update.mjs"
+    "update": "node scripts/update.mjs",
+    "economy": "node scripts/economy.mjs"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.3",
@@ -21,6 +22,7 @@
     "lucide-react": "^1.24.0",
     "radix-ui": "^1.6.2",
     "react": "^19.2.7",
+    "react-data-table-component": "^8.6.2",
     "react-dom": "^19.2.7",
     "tailwind-merge": "^3.6.0",
     "tailwindcss": "^4.3.3",

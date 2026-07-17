@@ -4,6 +4,11 @@
    installed, so it can never depend on a CSS build happening at load time. */
 @import "tailwindcss";
 @import "tw-animate-css";
+/* react-data-table-component's structural CSS (economy-review.html's table).
+   Its colors come from --rdt-* variables that src/ui/economy/rdtTheme.ts sets
+   to this file's tokens, so the table follows light/dark automatically.
+   Harmless on filter-compare.html, which simply has no .rdt_* elements. */
+@import "react-data-table-component/css";
 
 @custom-variant dark (&:is(.dark *));
 

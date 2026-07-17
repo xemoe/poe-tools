@@ -64,6 +64,20 @@ Everything runs locally in the page. Nothing is uploaded, nothing on disk is tou
 
 It works on a bare machine with nothing installed, and that constraint is load-bearing. TypeScript compiles to ES modules, and `type="module"` dies on `file://` — so the engine ships as `tools/engine.bundle.js`, a **committed** classic-script IIFE. Never point the HTML at `src/`, never make the pages load modules, never delete the committed bundle.
 
+### Review a filter against the economy — `tools/economy-review.html`
+
+Double-click it. Drop **one** filter — either game — and every priced item from that game's poe.ninja snapshot is evaluated against it: a sortable, searchable table of verdicts (shown / hidden / uncertain), the rule that decided each one, the in-game styling, and the market value. Sort by value and filter to **Hidden** to see what the filter is throwing away — the headline tile totals it.
+
+The prices are a **committed snapshot**, not a live feed — poe.ninja sends no CORS headers, so no browser page can call it. Refreshing the data is the one command in this repo that touches the network:
+
+```
+npm run economy [-- --game poe1|poe2 [--league "<name>"]]
+```
+
+It fetches the current challenge league for each game (override with `--league`), collapses market variants a filter cannot distinguish (keeping the most valuable representative, tagged "×N variants"), and rewrites `tools/economy.<game>.js` — classic-script data files the page loads next to the bundles. The browser page itself still makes **zero network requests**. Verdicts stay honest: an item whose fate hinges on something the engine cannot know (mods, influence, ambiguous class) reports *uncertain* with the reason, never a guess.
+
+Run it again at league start (e.g. PoE1 3.29 on July 24, 2026) once poe.ninja has data for the new league, and commit the refreshed data files.
+
 ### Survive a FilterBlade update — `npm run update`
 
 ```
@@ -97,8 +111,9 @@ Three dependencies: `typescript`, `vitest`, `esbuild`.
 npm install
 npm test              # the vitest suite; goldens read BOTH real filters from disk
 npm run typecheck     # tsc --noEmit, strict
-npm run build         # rebuild tools/engine.bundle.js
-npm run verify:bundle # fails if the committed bundle is stale
+npm run build         # rebuild the committed tools/ bundles + CSS
+npm run verify:bundle # fails if any committed bundle is stale
+npm run economy       # refresh tools/economy.<game>.js from poe.ninja (network!)
 ```
 
 **Edited `src/engine/*.ts`? Run `npm run build` and commit the bundle too** — otherwise the page a user double-clicks runs stale code. `npm run verify:bundle` is what catches that.
@@ -115,12 +130,19 @@ poe1/3.25/
   POE1_3_25.filter         the PoE1 filter (stock copy, pre-FilterBlade)
   ReadMe.txt               deploy notes; no sounds needed yet
   neversink/               the 7 stock NeverSink PoE1 tiers — reference data (CRLF, as upstream)
-src/engine/                parser, item-set, evaluator, comparator, rule diff, game detection
+src/engine/                parser, item-set, evaluator, comparator, rule diff, game detection,
+                           economy mapping (poe.ninja line -> evaluable item)
+src/ui/                    the filter-compare page (React + shadcn/ui)
+src/ui/economy/            the economy-review page (React + react-data-table-component)
 src/cli/update.ts          the three-way update report (pure; scripts/update.mjs owns process)
+src/cli/economy.ts         the poe.ninja snapshot fetcher (pure; scripts/economy.mjs owns process)
 tests/                     the suite — engine + CLI + per-game goldens
-tools/filter-compare.html  the app — double-click to run
-tools/tests.html           smoke test of the shipped bundle in a real browser (one section per game)
-tools/engine.bundle.js     generated + committed. Never hand-edit.
+tools/filter-compare.html  compare two filters — double-click to run
+tools/economy-review.html  review one filter against the economy — double-click to run
+tools/tests.html           smoke test of the shipped engine bundle in a real browser (one section per game)
+tools/*.bundle.js          generated + committed (engine, app, economy). Never hand-edit.
+tools/app.css              generated + committed (Tailwind). Never hand-edit.
+tools/economy.<game>.js    generated + committed poe.ninja price snapshots (npm run economy)
 ```
 
 The stock dirs' line endings differ on purpose — each matches its upstream NeverSink repo byte-for-byte, which is what keeps hash-identity with upstream releases meaningful.

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PoE Filter Economy Review</title>
+<script>
+// Theme bootstrap. Runs before first paint so the saved choice (shared with
+// filter-compare.html via the same localStorage key) never flashes wrong.
+(function () {
+  var saved = null;
+  try { saved = localStorage.getItem('fc-theme'); } catch (e) { /* no persistence; fall through */ }
+  if (saved !== 'light' && saved !== 'dark') {
+    saved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches)
+      ? 'light' : 'dark';
+  }
+  if (saved === 'dark') document.documentElement.classList.add('dark');
+})();
+</script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="root"></div>
+
+<!-- All four scripts are classic scripts (type="module" dies on file://), and
+     ORDER MATTERS: engine.bundle.js defines the global FC; the economy.<game>.js
+     data files (written by `npm run economy`) define FC_ECONOMY; and
+     economy.bundle.js (the React page) reads both. The data files are optional --
+     the page explains what to run if one is missing. -->
+<script src="engine.bundle.js"></script>
+<script src="economy.poe1.js"></script>
+<script src="economy.poe2.js"></script>
+<script src="economy.bundle.js"></script>
+</body>
+</html>

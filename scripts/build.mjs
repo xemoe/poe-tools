@@ -16,6 +16,7 @@ import { build } from 'esbuild';
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const BUNDLE_PATH = join(ROOT, 'tools', 'engine.bundle.js');
 export const APP_BUNDLE_PATH = join(ROOT, 'tools', 'app.bundle.js');
+export const ECONOMY_BUNDLE_PATH = join(ROOT, 'tools', 'economy.bundle.js');
 export const APP_CSS_PATH = join(ROOT, 'tools', 'app.css');
 
 const ENGINE_BANNER = [
@@ -35,6 +36,17 @@ const APP_BANNER = [
   '// must keep opening by double-click on file:// with nothing installed. It reads the',
   '// engine from the global FC that engine.bundle.js (loaded first) defines.',
   '// `npm run verify:bundle` fails if this file has drifted from the source.',
+].join('\n');
+
+const ECONOMY_BANNER = [
+  '// tools/economy.bundle.js -- GENERATED. DO NOT EDIT.',
+  '//',
+  '// The economy-review page (React + react-data-table-component), built from',
+  '// src/ui/economy/*.tsx by `npm run build` (esbuild, minified). A classic-script',
+  '// IIFE for the same reason as the other bundles: the page must keep opening by',
+  '// double-click on file:// with nothing installed. It reads the global FC from',
+  '// engine.bundle.js and the FC_ECONOMY data that tools/economy.<game>.js define',
+  '// (both loaded first). `npm run verify:bundle` fails if this file has drifted.',
 ].join('\n');
 
 const CSS_BANNER = [
@@ -77,6 +89,24 @@ export async function buildAppBundleText() {
   return result.outputFiles[0].text;
 }
 
+/** Builds the economy-review app bundle and returns its text. Never writes. */
+export async function buildEconomyBundleText() {
+  const result = await build({
+    entryPoints: [join(ROOT, 'src', 'ui', 'economy', 'main.tsx')],
+    bundle: true,
+    format: 'iife', // classic script, NOT a module -- see the banner
+    target: 'es2019',
+    platform: 'browser',
+    write: false,
+    minify: true,
+    jsx: 'automatic',
+    define: { 'process.env.NODE_ENV': '"production"' },
+    banner: { js: ECONOMY_BANNER },
+    legalComments: 'none',
+  });
+  return result.outputFiles[0].text;
+}
+
 /** Compiles the Tailwind CSS and returns its text. Writes only a temp file. */
 export function buildCssText() {
   const tmp = mkdtempSync(join(tmpdir(), 'fc-css-'));
@@ -108,6 +138,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const appText = await buildAppBundleText();
   writeFileSync(APP_BUNDLE_PATH, appText);
   console.log(`built tools/app.bundle.js (${appText.length} bytes)`);
+
+  const economyText = await buildEconomyBundleText();
+  writeFileSync(ECONOMY_BUNDLE_PATH, economyText);
+  console.log(`built tools/economy.bundle.js (${economyText.length} bytes)`);
 
   const cssText = buildCssText();
   writeFileSync(APP_CSS_PATH, cssText);

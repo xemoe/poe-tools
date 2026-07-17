@@ -1,0 +1,81 @@
+// src/ui/economy/data.ts -- how the economy page reads its committed snapshot
+// data and shapes it for the table. Pure data helpers; no DOM, no React.
+//
+// The data files (tools/economy.<game>.js, written by `npm run economy`) are
+// classic scripts that assign window.FC_ECONOMY.<game>. They are EXTERNAL
+// input to this page -- validated through the engine's isEconomySnapshot at
+// the boundary, never trusted because they are usually generated correctly.
+import type { EconomyEntry, EconomyLine, EconomySnapshot } from "../../engine/economy"
+import type { Game } from "../../engine/game"
+import type { Outcome } from "../../engine/types"
+import { engine } from "../fc"
+
+/** One table row: the evaluable entry plus its computed outcome. */
+export interface EconomyRow extends EconomyEntry {
+  id: number
+  outcome: Outcome
+}
+
+export function readSnapshot(game: Game): EconomySnapshot | null {
+  const scope = globalThis as { FC_ECONOMY?: Record<string, unknown> }
+  const raw = scope.FC_ECONOMY?.[game]
+  return engine().isEconomySnapshot(raw) ? raw : null
+}
+
+// Pricing-unit shorthand, matching how the community writes prices.
+const UNIT_SHORT: Record<string, string> = { chaos: "c", divine: "div", exalted: "ex" }
+
+export function unitShort(primary: string): string {
+  return UNIT_SHORT[primary] ?? primary
+}
+
+export function fmtValue(v: number): string {
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`
+  if (v >= 10_000) return `${Math.round(v / 1_000)}k`
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k`
+  if (v >= 10) return v.toFixed(0)
+  if (v >= 1) return v.toFixed(1)
+  return v.toFixed(2)
+}
+
+/** "618.6c ≈ 1.0 div" -- the divine approximation only when it is >= 0.1 div
+ * and a conversion rate actually exists (convertValue never guesses). */
+export function approxSecondary(snapshot: EconomySnapshot, value: number): string | null {
+  const to = snapshot.primary === "divine" ? "chaos" : "divine"
+  const converted = engine().convertValue(snapshot, value, to)
+  if (converted === null || converted < 0.1) return null
+  return `≈ ${fmtValue(converted)} ${unitShort(to)}`
+}
+
+/** Compact, filter-relevant facts for the Facts column ("6L", "T16", "ilvl 86"). */
+export function factsFor(line: EconomyLine): string[] {
+  const out: string[] = []
+  if (line.links) out.push(`${line.links}L`)
+  if (line.gemLevel !== undefined) out.push(`lvl ${line.gemLevel}${line.gemQuality ? `/${line.gemQuality}` : ""}`)
+  if (line.mapTier) out.push(`T${line.mapTier}`)
+  if ((line.ninjaType === "BaseType" || line.ninjaType === "ClusterJewel") && line.levelRequired) {
+    out.push(`ilvl ${line.levelRequired}`)
+  }
+  if (line.corrupted) out.push("corrupted")
+  // Gem variants ("5c", "20/20c") are already covered by the lvl/quality fact;
+  // everything else ("Crusader", "Atlas") is worth naming as-is.
+  if (line.variant && !/^\d/.test(line.variant)) out.push(line.variant)
+  if (line.variants && line.variants > 1) out.push(`×${line.variants} variants`)
+  return out
+}
+
+export interface VerdictCounts {
+  show: number
+  hide: number
+  uncertain: number
+  hiddenValue: number
+}
+
+export function countVerdicts(rows: EconomyRow[]): VerdictCounts {
+  const counts: VerdictCounts = { show: 0, hide: 0, uncertain: 0, hiddenValue: 0 }
+  for (const r of rows) {
+    counts[r.outcome.visibility]++
+    if (r.outcome.visibility === "hide") counts.hiddenValue += r.line.value
+  }
+  return counts
+}

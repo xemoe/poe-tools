@@ -70,7 +70,8 @@
     if (!window.FC) throw new Error('engine.bundle.js did not expose a global FC -- stale or missing bundle? Run `npm run build`.');
   });
   ['parseFilter', 'deriveItemSet', 'evaluate', 'compare', 'ruleDiff',
-   'matchCondition', 'hasExplicitModKey', 'baseTypeKey', 'detectGame'].forEach(function (fn) {
+   'matchCondition', 'hasExplicitModKey', 'baseTypeKey', 'detectGame',
+   'buildEconomyEntries', 'convertValue', 'isEconomySnapshot'].forEach(function (fn) {
     check('FC.' + fn + ' is a function', function () {
       if (!window.FC || typeof window.FC[fn] !== 'function') throw new Error('missing or not a function');
     });

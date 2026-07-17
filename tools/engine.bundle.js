@@ -720,15 +720,6 @@
     };
   }
 
-  // src/engine/game.ts
-  var HEAD_LINES = 40;
-  function detectGame(text) {
-    const head = text.split(/\r?\n/, HEAD_LINES).join("\n");
-    if (/for Path of Exile 2\b/.test(head)) return "poe2";
-    if (/for Path of Exile\b/.test(head)) return "poe1";
-    return null;
-  }
-
   // src/engine/itemset.ts
   function deriveItemSet(blockLists) {
     const exact = /* @__PURE__ */ new Set();
@@ -808,6 +799,97 @@
         patternsUnexpanded
       }
     };
+  }
+
+  // src/engine/economy.ts
+  var isRecord = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+  var isOptional = (v, t) => v === void 0 || typeof v === t;
+  function isEconomyLine(x) {
+    if (!isRecord(x)) return false;
+    return typeof x.name === "string" && typeof x.baseType === "string" && typeof x.ninjaType === "string" && typeof x.value === "number" && Number.isFinite(x.value) && isOptional(x.classHint, "string") && isOptional(x.listingCount, "number") && isOptional(x.change, "number") && isOptional(x.detailsId, "string") && isOptional(x.links, "number") && isOptional(x.gemLevel, "number") && isOptional(x.gemQuality, "number") && isOptional(x.mapTier, "number") && isOptional(x.levelRequired, "number") && isOptional(x.corrupted, "boolean") && isOptional(x.variant, "string") && isOptional(x.variants, "number");
+  }
+  function isEconomySnapshot(x) {
+    if (!isRecord(x)) return false;
+    if (x.game !== "poe1" && x.game !== "poe2") return false;
+    if (typeof x.league !== "string" || x.league.length === 0) return false;
+    if (typeof x.fetchedAt !== "string") return false;
+    if (typeof x.primary !== "string" || x.primary.length === 0) return false;
+    if (!isRecord(x.rates)) return false;
+    if (!Object.values(x.rates).every((v) => typeof v === "number" && Number.isFinite(v))) return false;
+    if (!Array.isArray(x.lines)) return false;
+    return x.lines.every(isEconomyLine);
+  }
+  var isUniqueBucket = (ninjaType) => ninjaType.startsWith("Unique");
+  function lineContext(line, base) {
+    const ctx = { ...base };
+    ctx.rarity = isUniqueBucket(line.ninjaType) ? "Unique" : "Normal";
+    if (line.corrupted !== void 0) ctx.corrupted = line.corrupted;
+    if (line.gemLevel !== void 0) ctx.gemLevel = line.gemLevel;
+    if (line.gemQuality !== void 0) ctx.quality = line.gemQuality;
+    if (line.links !== void 0 && line.links > 0) {
+      ctx.linkedSockets = line.links;
+      ctx.sockets = Math.max(ctx.sockets, line.links);
+    }
+    if (line.mapTier !== void 0 && line.mapTier > 0) {
+      ctx.mapTier = line.mapTier;
+    }
+    if (line.ninjaType === "BlightedMap") ctx.blightedMap = true;
+    if (line.ninjaType === "BlightRavagedMap") ctx.uberBlightedMap = true;
+    if (line.ninjaType === "ImbuedGem") ctx.imbued = true;
+    if (line.ninjaType === "BaseType" || line.ninjaType === "ClusterJewel") {
+      if (line.levelRequired !== void 0 && line.levelRequired > 0) {
+        ctx.itemLevel = line.levelRequired;
+      }
+    }
+    if (line.name.startsWith("Replica ") && isUniqueBucket(line.ninjaType)) {
+      ctx.replica = true;
+    }
+    return ctx;
+  }
+  function buildEconomyEntries(snapshot, blockLists, baseCtx) {
+    const evidence = /* @__PURE__ */ new Map();
+    for (const derived of deriveItemSet(blockLists).items) {
+      if (!derived.isPattern) evidence.set(derived.name, derived.classCandidates);
+    }
+    const hemFalse = {};
+    for (const blocks of blockLists) {
+      for (const b of blocks) {
+        if (!b.enabled) continue;
+        for (const c of b.conditions) {
+          if (c.keyword === "HasExplicitMod") hemFalse[hasExplicitModKey(c)] = false;
+        }
+      }
+    }
+    const hasHemConditions = Object.keys(hemFalse).length > 0;
+    return snapshot.lines.map((line) => {
+      const fromEvidence = evidence.get(line.baseType);
+      const classCandidates = line.classHint ? [line.classHint] : fromEvidence ? fromEvidence.slice() : null;
+      const ctx = lineContext(line, baseCtx);
+      const item = {
+        name: line.baseType,
+        classCandidates,
+        isPattern: false
+      };
+      if (hasHemConditions && ctx.rarity === "Normal") {
+        item.hasExplicitModFacts = hemFalse;
+      }
+      return { line, item, ctx };
+    });
+  }
+  function convertValue(snapshot, value, to) {
+    if (to === snapshot.primary) return value;
+    const rate = snapshot.rates[to];
+    if (rate === void 0 || rate === 0 || !Number.isFinite(rate)) return null;
+    return value * rate;
+  }
+
+  // src/engine/game.ts
+  var HEAD_LINES = 40;
+  function detectGame(text) {
+    const head = text.split(/\r?\n/, HEAD_LINES).join("\n");
+    if (/for Path of Exile 2\b/.test(head)) return "poe2";
+    if (/for Path of Exile\b/.test(head)) return "poe1";
+    return null;
   }
 
   // src/engine/parser.ts
@@ -1075,7 +1157,10 @@
     baseTypeKey,
     DEFAULT_CONTEXT,
     UNDECIDABLE,
-    detectGame
+    detectGame,
+    buildEconomyEntries,
+    convertValue,
+    isEconomySnapshot
   };
   var globalScope = globalThis;
   globalScope.FC = FC;
