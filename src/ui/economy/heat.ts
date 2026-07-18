@@ -1,6 +1,9 @@
-// src/ui/economy/heat.ts -- the Value column's price heatmap: a 7-bin,
-// log-scaled, single-hue sequential ramp. Pure math + color constants; no DOM,
-// no React, no engine -- deliberately import-free so tests hit it directly.
+// src/ui/economy/heat.ts -- the page's price heat: a 7-bin, log-scaled,
+// single-hue sequential scale in TWO renderings. The source cards tint their
+// BACKGROUND with the chip ramp (heatSwatch); the Value column carries the
+// same bins as TEXT color on the plain row surface (heatText). Pure math +
+// color constants; no DOM, no React, no engine -- deliberately import-free so
+// tests hit it directly.
 //
 // Design rules this encodes (from the data-viz method, not taste):
 // - Sequential magnitude = ONE hue, light->dark; never a rainbow.
@@ -61,11 +64,34 @@ export function heatSwatch(bin: number, mode: ThemeMode): HeatSwatch {
   return { bg: HEAT_RAMP[step], ink: INK_FOR_STEP[step] }
 }
 
-/** The legend strip's CSS gradient, cheap->expensive left->right in BOTH modes
- * (dark mode shows the reversed ramp, matching what the cells do). */
+// The Value column's TEXT ramp: the same 7 log bins, carried by text color on
+// the plain row surface instead of a chip fill. The two arrays are
+// PRE-ORIENTED per mode -- dark already runs dim->bright so bin 0 recedes into
+// the dark surface -- so unlike heatSwatch there is no anchor flip in
+// heatText; flipping again would undo what the arrays encode.
+//
+// Every step must clear WCAG AA (4.5:1) as 16px semibold TEXT against the
+// surfaces it actually sits on (#ffffff light; #09090b/#18181b dark) -- pinned
+// by tests. That is why light steps 0-1 sit darker than a naive extension of
+// the chip ramp would.
+export const HEAT_TEXT_RAMP: Record<ThemeMode, readonly string[]> = {
+  light: ["#6b778a", "#5373a8", "#3f70c2", "#2f61c0", "#2450a8", "#1a3d88", "#102a66"],
+  dark: ["#8b98ab", "#84a7d4", "#83b4ea", "#8ec3fb", "#a2d1ff", "#c1dfff", "#e4f1ff"],
+}
+
+/** Text color for a bin (0..HEAT_BINS-1) -- the Value column's rendering of
+ * the heat scale. Clamps like heatSwatch; never flips (see ramp comment). */
+export function heatText(bin: number, mode: ThemeMode): string {
+  const clamped = Math.min(Math.max(bin, 0), HEAT_BINS - 1)
+  return HEAT_TEXT_RAMP[mode][clamped]
+}
+
+/** The legend strip's CSS gradient, cheap->expensive left->right in BOTH
+ * modes. Built from the TEXT ramp because the legend explains the Value
+ * column, and that is what the Value column now renders; the ramps are
+ * pre-oriented per mode, so no reverse here either. */
 export function heatGradient(mode: ThemeMode): string {
-  const stops = mode === "dark" ? [...HEAT_RAMP].reverse() : HEAT_RAMP
-  return `linear-gradient(90deg, ${stops.join(", ")})`
+  return `linear-gradient(90deg, ${HEAT_TEXT_RAMP[mode].join(", ")})`
 }
 
 export interface HeatScale {

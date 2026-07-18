@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  HEAT_BINS, HEAT_RAMP, buildHeatScale, contrastRatio, heatGradient, heatSwatch, relativeLuminance,
+  HEAT_BINS, HEAT_RAMP, HEAT_TEXT_RAMP, buildHeatScale, contrastRatio, heatGradient, heatSwatch, heatText,
+  relativeLuminance,
 } from '../../src/ui/economy/heat';
 
 describe('HEAT_RAMP (the documented sequential ramp)', () => {
@@ -46,16 +47,61 @@ describe('heatSwatch', () => {
   });
 });
 
-describe('heatGradient', () => {
-  it('contains every ramp step, reversed for dark mode', () => {
-    const light = heatGradient('light');
-    const dark = heatGradient('dark');
-    for (const hex of HEAT_RAMP) {
-      expect(light).toContain(hex);
-      expect(dark).toContain(hex);
+describe('heatText (the Value column text ramp)', () => {
+  it('has exactly HEAT_BINS steps per mode', () => {
+    expect(HEAT_TEXT_RAMP.light).toHaveLength(HEAT_BINS);
+    expect(HEAT_TEXT_RAMP.dark).toHaveLength(HEAT_BINS);
+  });
+
+  it('does NOT flip: the ramps are pre-oriented per mode, bin 0 always recedes', () => {
+    expect(heatText(0, 'light')).toBe(HEAT_TEXT_RAMP.light[0]);
+    expect(heatText(HEAT_BINS - 1, 'light')).toBe(HEAT_TEXT_RAMP.light[HEAT_BINS - 1]);
+    expect(heatText(0, 'dark')).toBe(HEAT_TEXT_RAMP.dark[0]);
+    expect(heatText(HEAT_BINS - 1, 'dark')).toBe(HEAT_TEXT_RAMP.dark[HEAT_BINS - 1]);
+  });
+
+  it('is monotone toward the loud end: darker per bin on light, brighter per bin on dark', () => {
+    for (let i = 1; i < HEAT_BINS; i++) {
+      expect(relativeLuminance(HEAT_TEXT_RAMP.light[i])).toBeLessThan(relativeLuminance(HEAT_TEXT_RAMP.light[i - 1]));
+      expect(relativeLuminance(HEAT_TEXT_RAMP.dark[i])).toBeGreaterThan(relativeLuminance(HEAT_TEXT_RAMP.dark[i - 1]));
     }
-    expect(light.indexOf(HEAT_RAMP[0])).toBeLessThan(light.indexOf(HEAT_RAMP[HEAT_BINS - 1]));
-    expect(dark.indexOf(HEAT_RAMP[0])).toBeGreaterThan(dark.indexOf(HEAT_RAMP[HEAT_BINS - 1]));
+  });
+
+  it('clamps out-of-range bins instead of exploding', () => {
+    expect(heatText(-5, 'light')).toBe(HEAT_TEXT_RAMP.light[0]);
+    expect(heatText(99, 'dark')).toBe(HEAT_TEXT_RAMP.dark[HEAT_BINS - 1]);
+  });
+
+  it('every step clears WCAG AA (4.5:1) as TEXT on the real page surfaces', () => {
+    // Literal resolved values of --background / --card from src/ui/app.css
+    // (oklch converted to sRGB). The Value text is 16px/600 -- NOT WCAG
+    // "large text" -- so the full 4.5:1 applies. If the theme surfaces ever
+    // change, re-derive these hexes; do not weaken the threshold.
+    const surfaces = { light: ['#ffffff'], dark: ['#09090b', '#18181b'] } as const;
+    for (const mode of ['light', 'dark'] as const) {
+      for (let bin = 0; bin < HEAT_BINS; bin++) {
+        for (const bg of surfaces[mode]) {
+          expect(
+            contrastRatio(heatText(bin, mode), bg),
+            `bin ${bin} (${mode}): ${heatText(bin, mode)} on ${bg}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+});
+
+describe('heatGradient', () => {
+  it('draws the Value column TEXT ramp, cheap->expensive left->right in both modes', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const gradient = heatGradient(mode);
+      for (const hex of HEAT_TEXT_RAMP[mode]) {
+        expect(gradient).toContain(hex);
+      }
+      // Pre-oriented ramps: never reversed, in either mode.
+      expect(gradient.indexOf(HEAT_TEXT_RAMP[mode][0]))
+        .toBeLessThan(gradient.indexOf(HEAT_TEXT_RAMP[mode][HEAT_BINS - 1]));
+    }
   });
 });
 

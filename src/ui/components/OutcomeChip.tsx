@@ -145,8 +145,11 @@ export function OutcomeChip({ item, outcome }: { item: Item; outcome: Outcome | 
   return (
     <>
       <span
-        className="inline-block rounded px-2 py-0.5 font-semibold leading-normal"
+        // max-w-full + wrap: a long unique name folds inside its cell instead
+        // of overflowing it (both tool pages put chips in width-capped cells).
+        className="inline-block max-w-full whitespace-normal rounded px-2 py-0.5 font-semibold leading-normal"
         style={{
+          overflowWrap: "anywhere",
           color: cssColor(s.textColor, "rgb(200,200,200)"),
           background: cssColor(s.bgColor, "var(--chip)"),
           border: `1px solid ${s.borderColor ? cssColor(s.borderColor, "transparent") : "rgba(255,255,255,.15)"}`,

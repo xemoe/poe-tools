@@ -37,6 +37,7 @@ import type { EconomyRow } from "./data"
 import { buildHeatScale, heatGradient } from "./heat"
 import type { HeatScale } from "./heat"
 import { rdtTheme } from "./rdtTheme"
+import { RuleExpand } from "./RuleExpand"
 import { SourceCards } from "./SourceCards"
 import { useThemeMode } from "./useThemeMode"
 import type { ThemeMode } from "./useThemeMode"
@@ -329,6 +330,8 @@ export function EconomyApp() {
               keyField="id"
               theme={theme}
               colorMode={mode}
+              expandableRows
+              expandableRowsComponent={RuleExpand}
               defaultSortFieldId="value"
               defaultSortAsc={false}
               pagination
@@ -423,7 +426,7 @@ function SnapshotCard({ game, snapshot: snap, unit }: { game: Game | null; snaps
   )
 }
 
-// The heatmap's scale legend: without it the tint is just decoration. Log
+// The heat scale's legend: without it the color is just decoration. Log
 // scale, so the strip is labeled with the real domain ends, not lied about as
 // linear. Color is never the only channel -- the number sits in every cell.
 // Labels wear the page's display unit (domain ends times `rate`); the bins
@@ -432,7 +435,7 @@ function HeatLegend({ heat, mode, unit, rate }: { heat: HeatScale; mode: ThemeMo
   return (
     <div
       className="mb-1.5 flex items-center justify-end gap-2 text-xs text-muted-foreground"
-      title="Cell tint in the Value column: log price scale across every priced item of the loaded filter (stable while filtering)"
+      title="Text color in the Value column: log price scale across every priced item of the loaded filter (stable while filtering)"
     >
       <span>Value heat (log)</span>
       <span className="tabular-nums">{fmtValue(heat.min * rate)}</span>

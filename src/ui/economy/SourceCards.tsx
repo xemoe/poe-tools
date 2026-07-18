@@ -13,12 +13,15 @@
 //   "where do my hidden items live?", and switching to another source keeps
 //   an honest count on every card.
 // - Card TINT is the heat swatch of the source's MEDIAN item price on the SAME
-//   log scale as the table's Value column (data.ts medianBySource) -- one
-//   sequential context on the page, so a card and a cell in the same color
-//   mean the same price. Fixed per loaded filter, never per facet
+//   log scale (same bins) as the table's Value column (data.ts
+//   medianBySource) -- one sequential context on the page, rendered as a
+//   background fill here and as text color in the Value cells (heat.ts keeps
+//   both ramps on the shared bins). Fixed per loaded filter, never per facet
 //   (no recolor-on-filter), with the ink AA-picked by heat.ts.
 // - SELECTION cannot ride on background color (the tint owns it): it is a
-//   primary ring with a surface offset, visible on every tint in both themes.
+//   flush primary halo (a shadow utility, so the focus ring still composes
+//   with it), plus a check badge and a FILTERED label -- color is never the
+//   only channel saying "this card is the filter".
 //
 // Keyboard: the strip is ONE tab stop (a toolbar). Arrow keys / Home / End
 // move between cards -- PoE1 has 36 buckets, and 37 individual tab stops
@@ -160,11 +163,17 @@ function SourceCard({ label, count, totalLine, medianLine, swatch, selected, dim
       }
       className={cn(
         "flex cursor-pointer flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left",
-        "transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-md",
+        "transition-[transform,box-shadow] hover:-translate-y-0.5",
+        // The hover shadow and the selection halo share --tw-shadow; on the
+        // selected card the halo stays and hover skips its own shadow rather
+        // than blinking the halo away.
+        !selected && "hover:shadow-md",
         "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
         !swatch && "bg-card",
-        // Selection = ring with a surface-colored offset, legible over any tint.
-        selected && "border-primary ring-2 ring-primary ring-offset-2 ring-offset-background",
+        // Selection = a flush primary halo. A shadow UTILITY on purpose: it
+        // composes with the focus-visible ring (both feed box-shadow via
+        // --tw-* vars), where an inline box-shadow would override the ring.
+        selected && "border-primary shadow-[0_0_0_2.5px_var(--primary)]",
         // A card with nothing behind it under the current filters stays put
         // (stable strip, its tint still means its price) but says so: dashed
         // edge + the visible 0. It still toggles -- selecting it and relaxing
@@ -173,7 +182,26 @@ function SourceCard({ label, count, totalLine, medianLine, swatch, selected, dim
         dim && !swatch && "border-muted-foreground text-muted-foreground",
       )}
     >
-      <span className="max-w-full truncate text-xs font-medium">{label}</span>
+      <span className="flex max-w-full items-center gap-[0.35rem] text-xs font-medium">
+        {selected ? (
+          <span
+            aria-hidden
+            className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-primary text-[9px] font-bold leading-none text-primary-foreground"
+          >
+            ✓
+          </span>
+        ) : null}
+        {/* min-w-0: a flex item's min-width:auto would otherwise refuse to
+            shrink below the nowrap text, overflowing instead of eliding. */}
+        <span className="min-w-0 truncate">{label}</span>
+        {selected ? (
+          // On a tinted card the label borrows the swatch's AA-picked ink;
+          // aria-pressed already tells assistive tech, this tells everyone.
+          <span className="shrink-0 text-[10px] font-semibold" style={{ color: swatch ? swatch.ink : "var(--primary)" }}>
+            FILTERED
+          </span>
+        ) : null}
+      </span>
       {/* Proportional figures on purpose: a standalone stat value, not a column. */}
       <b className="text-xl leading-tight">{count.toLocaleString()}</b>
       <span className="text-[11px]">{totalLine}</span>

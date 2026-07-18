@@ -1,29 +1,16 @@
 // src/ui/economy/columns.tsx -- the table's column definitions. Cells reuse the
-// compare tool's OutcomeChip/DecidedInfo so a verdict LOOKS the same on both
-// pages; only the row shape (one filter + one priced line) is new here.
+// compare tool's OutcomeChip so a verdict LOOKS the same on both pages; only
+// the row shape (one filter + one priced line) is new here. There is no Rule
+// column: the deciding rule lives in the row's expandable detail (RuleExpand).
 import type { TableColumn } from "react-data-table-component"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
-import { DecidedInfo, OutcomeChip } from "../components/OutcomeChip"
-import { conditionLabel } from "../lib/outcome"
+import { OutcomeChip } from "../components/OutcomeChip"
 import { factsFor, fmtValue, unitShort } from "./data"
 import type { EconomyRow } from "./data"
-import { heatSwatch } from "./heat"
+import { heatText } from "./heat"
 import type { HeatScale } from "./heat"
 import type { ThemeMode } from "./useThemeMode"
-
-function RuleCell({ row }: { row: EconomyRow }) {
-  if (row.outcome.visibility === "uncertain") {
-    const reasons = [...new Set((row.outcome.uncertainBecause ?? []).map(conditionLabel))]
-    return (
-      <span className="text-xs text-warning" title={`Depends on: ${reasons.join(", ") || "an undecidable condition"}`}>
-        depends on {reasons[0] ?? "an undecidable condition"}
-        {reasons.length > 1 ? ` +${reasons.length - 1}` : ""}
-      </span>
-    )
-  }
-  return <DecidedInfo outcome={row.outcome} />
-}
 
 function ItemCell({ row }: { row: EconomyRow }) {
   const { line } = row
@@ -50,8 +37,8 @@ export interface ColumnOptions {
   /** Log price scale over ALL rows (stable while filtering), or null when the
    * data has no positive range to color. */
   heat: HeatScale | null
-  /** Needed because the heat ramp anchors flip in dark mode; the rest of the
-   * table stays mode-agnostic via var() tokens. */
+  /** Needed to pick the pre-oriented per-mode text ramp (heat.ts heatText);
+   * the rest of the table stays mode-agnostic via var() tokens. */
   mode: ThemeMode
   /** The page's single display unit (the unit toggle's pick, from
    * displayUnits) -- names the Value header. */
@@ -79,8 +66,10 @@ export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
       cell: (row) => (
         // The chip draws the FILTER'S name for the item -- its base type -- but
         // the market knows the line by its display name (the unique's name), so
-        // that is what the preview shows.
-        <div className="py-1">
+        // that is what the preview shows. min-w-0 lets the flex cell actually
+        // shrink so long names WRAP (chip + this wrapper both opt in) instead
+        // of overflowing the column.
+        <div className="min-w-0 max-w-full whitespace-normal py-1" style={{ overflowWrap: "anywhere" }}>
           <OutcomeChip item={{ ...row.item, name: row.line.name }} outcome={row.outcome} />
         </div>
       ),
@@ -147,15 +136,13 @@ export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
       // and the primary never loses precision to a conversion.
       selector: (row) => row.line.value,
       cell: (row) => {
-        // Heatmap tint: the fill carries magnitude; the text inside picks the
-        // ink that contrasts with THAT fill (heat.ts), not the theme's tokens.
-        const swatch = opts.heat ? heatSwatch(opts.heat.bin(row.line.value), opts.mode) : null
+        // Heat as TEXT color, not a chip fill: the number itself carries the
+        // magnitude (heat.ts heatText, AA-checked against the row surface),
+        // so the column reads as figures, not as a wall of tinted boxes.
+        const color = opts.heat ? heatText(opts.heat.bin(row.line.value), opts.mode) : null
         return (
           <div className="w-full py-1">
-            <div
-              className={cn("rounded-md text-right font-medium tabular-nums", swatch && "px-2 py-0.5")}
-              style={swatch ? { background: swatch.bg, color: swatch.ink } : undefined}
-            >
+            <div className="text-right text-base font-semibold tabular-nums" style={color ? { color } : undefined}>
               {fmtValue(row.line.value * opts.rate)}
             </div>
           </div>
@@ -181,12 +168,6 @@ export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
       cell: (row) => (
         <span className="tabular-nums text-muted-foreground">{row.line.listingCount ?? "—"}</span>
       ),
-    },
-    {
-      id: "rule",
-      name: "Rule",
-      minWidth: "140px",
-      cell: (row) => <RuleCell row={row} />,
     },
   ]
 }
