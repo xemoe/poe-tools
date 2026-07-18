@@ -4,7 +4,10 @@
 // means these fixtures carry only what the function reads.
 import { describe, expect, it } from 'vitest';
 
-import { countBySource, fmtValue, medianBySource } from '../../src/ui/economy/data';
+import type { EconomySnapshot } from '../../src/engine/economy';
+import {
+  countBySource, displayUnits, fmtValue, medianBySource, rescaleThreshold, unitRate,
+} from '../../src/ui/economy/data';
 
 describe('fmtValue', () => {
   it('never renders a positive price as "0.00" (the log legend floor)', () => {
@@ -18,6 +21,66 @@ describe('fmtValue', () => {
     expect(fmtValue(1e-7)).toBe('0.0000001');
     expect(fmtValue(5e-8)).toBe('0.00000005');
     expect(fmtValue(2.7e-5)).toBe('0.00003');
+  });
+});
+
+const snap = (primary: string, rates: Record<string, number>): EconomySnapshot => ({
+  game: 'poe1', league: 'L', fetchedAt: '2026-07-18T00:00:00Z', primary, rates, lines: [],
+});
+
+describe('displayUnits (the Value unit toggle\'s choices)', () => {
+  it('lists the primary first, then every rated currency, snapshot order', () => {
+    expect(displayUnits(snap('chaos', { divine: 0.0016 }))).toEqual(['chaos', 'divine']);
+    expect(displayUnits(snap('divine', { exalted: 426.4, chaos: 7.15 }))).toEqual(['divine', 'exalted', 'chaos']);
+  });
+
+  it('drops unusable rates (zero, negative, non-finite) instead of offering a broken unit', () => {
+    expect(displayUnits(snap('chaos', { divine: 0, mirror: -5, exalted: NaN }))).toEqual(['chaos']);
+  });
+
+  it('never lists the primary twice even when rates redundantly include it', () => {
+    expect(displayUnits(snap('chaos', { chaos: 1, divine: 0.0016 }))).toEqual(['chaos', 'divine']);
+  });
+});
+
+describe('unitRate (primary -> display-unit multiplier)', () => {
+  it('is 1 for the primary itself, even when rates redundantly include it', () => {
+    expect(unitRate(snap('chaos', { chaos: 7, divine: 0.0016 }), 'chaos')).toBe(1);
+  });
+
+  it('is the snapshot rate for a rated unit', () => {
+    expect(unitRate(snap('divine', { exalted: 426.4 }), 'exalted')).toBe(426.4);
+  });
+
+  it('is null for an unknown or unusable unit -- callers fall back, never guess', () => {
+    const s = snap('chaos', { divine: 0, exalted: NaN });
+    expect(unitRate(s, 'mirror')).toBeNull();
+    expect(unitRate(s, 'divine')).toBeNull();
+    expect(unitRate(s, 'exalted')).toBeNull();
+  });
+});
+
+describe('rescaleThreshold (min-value follows the unit toggle)', () => {
+  it('rewrites a typed threshold into the new unit so it keeps meaning the same price', () => {
+    expect(rescaleThreshold('100', 1, 0.001617)).toBe('0.1617'); // 100c -> div
+    expect(rescaleThreshold('1', 0.001617, 1)).toBe('618.429'); // 1 div -> c
+  });
+
+  it('round-trips without drifting', () => {
+    const div = rescaleThreshold('50', 1, 0.001617);
+    expect(rescaleThreshold(div, 0.001617, 1)).toBe('50');
+  });
+
+  it('passes non-numeric, empty, and zero text through untouched', () => {
+    expect(rescaleThreshold('', 1, 0.001617)).toBe('');
+    expect(rescaleThreshold('  ', 1, 0.001617)).toBe('  ');
+    expect(rescaleThreshold('abc', 1, 0.001617)).toBe('abc');
+    expect(rescaleThreshold('0', 1, 0.001617)).toBe('0');
+  });
+
+  it('stays plain decimal notation -- never scientific, no trailing zeros', () => {
+    expect(rescaleThreshold('5000', 1, 426.4)).toBe('2132000');
+    expect(rescaleThreshold('0.001', 1, 0.001617)).toBe('0.000001617');
   });
 });
 

@@ -43,13 +43,43 @@ export function fmtValue(v: number): string {
   return v.toFixed(2)
 }
 
-/** "618.6c ≈ 1.0 div" -- the divine approximation only when it is >= 0.1 div
- * and a conversion rate actually exists (convertValue never guesses). */
-export function approxSecondary(snapshot: EconomySnapshot, value: number): string | null {
-  const to = snapshot.primary === "divine" ? "chaos" : "divine"
-  const converted = engine().convertValue(snapshot, value, to)
-  if (converted === null || converted < 0.1) return null
-  return `≈ ${fmtValue(converted)} ${unitShort(to)}`
+const isUsableRate = (rate: number | undefined): rate is number =>
+  rate !== undefined && Number.isFinite(rate) && rate > 0
+
+/** The units the page can display prices in: the snapshot's primary first,
+ * then every other currency with a usable conversion rate, in snapshot order
+ * (poe1: chaos, divine; poe2: divine, exalted, chaos). Drives the Value unit
+ * toggle -- a single-select choice, exactly one unit at a time. */
+export function displayUnits(snapshot: EconomySnapshot): string[] {
+  const rated = Object.keys(snapshot.rates).filter(
+    (unit) => unit !== snapshot.primary && isUsableRate(snapshot.rates[unit]),
+  )
+  return [snapshot.primary, ...rated]
+}
+
+/** Multiplier turning a price in `snapshot.primary` units into `unit`: 1 for
+ * the primary itself, the snapshot rate for a rated unit, null when no usable
+ * rate exists (callers fall back to the primary, never guess). */
+export function unitRate(snapshot: EconomySnapshot, unit: string): number | null {
+  if (unit === snapshot.primary) return 1
+  const rate = snapshot.rates[unit]
+  return isUsableRate(rate) ? rate : null
+}
+
+/** Rewrites the min-value input's TEXT when the display unit changes, so a
+ * typed threshold keeps meaning the SAME price -- the unit toggle must never
+ * change which rows survive. Non-numeric/empty/zero text passes through
+ * untouched. Both rates are primary->unit multipliers (unitRate). */
+export function rescaleThreshold(text: string, fromRate: number, toRate: number): string {
+  const n = Number(text)
+  if (text.trim() === "" || !Number.isFinite(n) || n === 0) return text
+  const scaled = n * (toRate / fromRate)
+  // Six significant digits in plain decimal notation: toFixed with computed
+  // decimals, NOT toPrecision (which flips to scientific below 1e-6 and would
+  // garble the input box). Trailing zeros trimmed only after a decimal point.
+  const decimals = Math.max(0, 5 - Math.floor(Math.log10(Math.abs(scaled))))
+  const fixed = scaled.toFixed(Math.min(100, decimals))
+  return fixed.includes(".") ? fixed.replace(/0+$/, "").replace(/\.$/, "") : fixed
 }
 
 /** Compact, filter-relevant facts for the Facts column ("6L", "T16", "ilvl 86"). */

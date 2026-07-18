@@ -39,7 +39,13 @@ interface SourceCardsProps {
   facetRows: EconomyRow[]
   /** The single focused source; null = all. */
   active: string | null
+  /** The page's display unit, shorthand ("c", "div", "ex"). */
   unit: string
+  /** Primary -> display-unit multiplier: money TEXT converts with the page's
+   * unit toggle, while the tint keeps binning primary medians (heat's domain
+   * is primary, and log bins are scale-invariant anyway -- same color either
+   * way). */
+  rate: number
   /** The table's price scale; null degrades the cards to untinted. */
   heat: HeatScale | null
   mode: ThemeMode
@@ -61,7 +67,7 @@ function moveCardFocus(event: KeyboardEvent<HTMLDivElement>) {
   cards[next].focus()
 }
 
-export function SourceCards({ rows, facetRows, active, unit, heat, mode, onToggle, onClear }: SourceCardsProps) {
+export function SourceCards({ rows, facetRows, active, unit, rate, heat, mode, onToggle, onClear }: SourceCardsProps) {
   const overall = useMemo(() => countBySource(rows), [rows])
   const medians = useMemo(() => medianBySource(rows), [rows])
   const facet = useMemo(() => new Map(countBySource(facetRows).map((s) => [s.source, s])), [facetRows])
@@ -85,7 +91,7 @@ export function SourceCards({ rows, facetRows, active, unit, heat, mode, onToggl
         <SourceCard
           label="All"
           count={facetRows.length}
-          totalLine={`${fmtValue(totalValue)} ${unit} total`}
+          totalLine={`${fmtValue(totalValue * rate)} ${unit} total`}
           selected={active === null}
           title="Show every source"
           tabbable
@@ -102,12 +108,12 @@ export function SourceCards({ rows, facetRows, active, unit, heat, mode, onToggl
               key={stat.source}
               label={stat.source}
               count={count}
-              totalLine={`${fmtValue(stat.value)} ${unit} total`}
-              medianLine={median !== undefined ? `med item ${fmtValue(median)} ${unit}` : undefined}
+              totalLine={`${fmtValue(stat.value * rate)} ${unit} total`}
+              medianLine={median !== undefined ? `med item ${fmtValue(median * rate)} ${unit}` : undefined}
               swatch={swatch}
               selected={isActive}
               dim={count === 0}
-              title={`${stat.source}: ${count.toLocaleString()} matching now of ${stat.count.toLocaleString()} · worth ${fmtValue(stat.value)} ${unit}${median !== undefined ? ` · median item ${fmtValue(median)} ${unit} (sets the tint)` : ""} — click to ${action}`}
+              title={`${stat.source}: ${count.toLocaleString()} matching now of ${stat.count.toLocaleString()} · worth ${fmtValue(stat.value * rate)} ${unit}${median !== undefined ? ` · median item ${fmtValue(median * rate)} ${unit} (sets the tint)` : ""} — click to ${action}`}
               onClick={() => onToggle(stat.source)}
             />
           )

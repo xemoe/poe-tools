@@ -2,12 +2,11 @@
 // compare tool's OutcomeChip/DecidedInfo so a verdict LOOKS the same on both
 // pages; only the row shape (one filter + one priced line) is new here.
 import type { TableColumn } from "react-data-table-component"
-import type { EconomySnapshot } from "../../engine/economy"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { DecidedInfo, OutcomeChip } from "../components/OutcomeChip"
 import { conditionLabel } from "../lib/outcome"
-import { approxSecondary, factsFor, fmtValue, unitShort } from "./data"
+import { factsFor, fmtValue, unitShort } from "./data"
 import type { EconomyRow } from "./data"
 import { heatSwatch } from "./heat"
 import type { HeatScale } from "./heat"
@@ -54,6 +53,14 @@ export interface ColumnOptions {
   /** Needed because the heat ramp anchors flip in dark mode; the rest of the
    * table stays mode-agnostic via var() tokens. */
   mode: ThemeMode
+  /** The page's single display unit (the unit toggle's pick, from
+   * displayUnits) -- names the Value header. */
+  unit: string
+  /** Primary -> display-unit multiplier for `unit` (unitRate, already
+   * sanitized by the caller). The tint keeps binning the PRIMARY value: the
+   * scale's domain and the value rescale together, so the bin -- and the
+   * color's meaning -- cannot change with the toggle. */
+  rate: number
   /** Row-level shortcut into the same single-select source filter the cards
    * drive: click focuses that source, click again clears. */
   onSourceClick: (source: string) => void
@@ -62,7 +69,7 @@ export interface ColumnOptions {
   activeSource: string | null
 }
 
-export function buildColumns(snapshot: EconomySnapshot, opts: ColumnOptions): TableColumn<EconomyRow>[] {
+export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
   return [
     {
       id: "ingame",
@@ -132,29 +139,24 @@ export function buildColumns(snapshot: EconomySnapshot, opts: ColumnOptions): Ta
     },
     {
       id: "value",
-      name: `Value (${unitShort(snapshot.primary)})`,
+      name: `Value (${unitShort(opts.unit)})`,
       width: "140px",
       right: true,
       sortable: true,
+      // Sorting stays on the primary value: a positive rate preserves order,
+      // and the primary never loses precision to a conversion.
       selector: (row) => row.line.value,
       cell: (row) => {
-        const secondary = approxSecondary(snapshot, row.line.value)
         // Heatmap tint: the fill carries magnitude; the text inside picks the
         // ink that contrasts with THAT fill (heat.ts), not the theme's tokens.
         const swatch = opts.heat ? heatSwatch(opts.heat.bin(row.line.value), opts.mode) : null
         return (
           <div className="w-full py-1">
             <div
-              className={cn("rounded-md text-right", swatch && "px-2 py-0.5")}
+              className={cn("rounded-md text-right font-medium tabular-nums", swatch && "px-2 py-0.5")}
               style={swatch ? { background: swatch.bg, color: swatch.ink } : undefined}
             >
-              <div className="font-medium tabular-nums">{fmtValue(row.line.value)}</div>
-              {secondary ? (
-                // No opacity on the ink inside a tinted cell: alpha-blending it
-                // into mid-ramp fills drops below WCAG AA. Size alone carries
-                // the primary/secondary hierarchy here.
-                <div className={cn("text-xs tabular-nums", !swatch && "text-muted-foreground")}>{secondary}</div>
-              ) : null}
+              {fmtValue(row.line.value * opts.rate)}
             </div>
           </div>
         )
