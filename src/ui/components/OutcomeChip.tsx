@@ -51,44 +51,13 @@ export function HiddenChip() {
   return <span className="italic text-muted-foreground">hidden</span>
 }
 
-export function OutcomeChip({ item, outcome }: { item: Item; outcome: Outcome | null }) {
-  if (!outcome) return <span className="text-muted-foreground">n/a</span>
-
-  if (outcome.visibility === "uncertain") {
-    const reasons: string[] = []
-    const seen = new Set<string>()
-    for (const c of outcome.uncertainBecause || []) {
-      const label = conditionLabel(c)
-      if (!seen.has(label)) {
-        seen.add(label)
-        reasons.push(label)
-      }
-    }
-    const why = reasons.length
-      ? reasons.join(", ")
-      : item.isPattern
-        ? "BaseType pattern ambiguity"
-        : "an undecidable condition"
-    return (
-      <Badge
-        variant="outline"
-        className="cursor-help rounded-md border-dashed border-warning/60 bg-warning-background text-warning"
-        title={`Depends on: ${why}`}
-      >
-        uncertain
-      </Badge>
-    )
-  }
-
-  if (outcome.visibility === "hide") {
-    return (
-      <>
-        <HiddenChip />
-        <StyleUncertainMark outcome={outcome} />
-      </>
-    )
-  }
-
+/** The chip's trailing annotations -- minimap icon, beam, the four distinct
+ * sound directives, drop-sound-off. Split out so the economy page can render
+ * them in its Item column while the compare page keeps them inline after the
+ * chip (OutcomeChip's showExtras). Only a SHOWN item has any: hide and
+ * uncertain verdicts return null. */
+export function OutcomeExtras({ outcome }: { outcome: Outcome | null }) {
+  if (!outcome || outcome.visibility !== "show") return null
   const s = outcome.style
   const extras: ReactNode[] = []
   if (s.minimapIcon) extras.push(<MinimapGlyph key="mm" icon={s.minimapIcon} />)
@@ -141,6 +110,59 @@ export function OutcomeChip({ item, outcome }: { item: Item; outcome: Outcome | 
       </span>,
     )
   }
+  if (extras.length === 0) return null
+  return <>{extras}</>
+}
+
+export function OutcomeChip({
+  item,
+  outcome,
+  showExtras = true,
+}: {
+  item: Item
+  outcome: Outcome | null
+  /** false = the caller renders OutcomeExtras somewhere else (economy page's
+   * Item column); the chip stays purely the in-game look. */
+  showExtras?: boolean
+}) {
+  if (!outcome) return <span className="text-muted-foreground">n/a</span>
+
+  if (outcome.visibility === "uncertain") {
+    const reasons: string[] = []
+    const seen = new Set<string>()
+    for (const c of outcome.uncertainBecause || []) {
+      const label = conditionLabel(c)
+      if (!seen.has(label)) {
+        seen.add(label)
+        reasons.push(label)
+      }
+    }
+    const why = reasons.length
+      ? reasons.join(", ")
+      : item.isPattern
+        ? "BaseType pattern ambiguity"
+        : "an undecidable condition"
+    return (
+      <Badge
+        variant="outline"
+        className="cursor-help rounded-md border-dashed border-warning/60 bg-warning-background text-warning"
+        title={`Depends on: ${why}`}
+      >
+        uncertain
+      </Badge>
+    )
+  }
+
+  if (outcome.visibility === "hide") {
+    return (
+      <>
+        <HiddenChip />
+        <StyleUncertainMark outcome={outcome} />
+      </>
+    )
+  }
+
+  const s = outcome.style
 
   return (
     <>
@@ -159,7 +181,7 @@ export function OutcomeChip({ item, outcome }: { item: Item; outcome: Outcome | 
         {item.name || "item"}
       </span>
       <StyleUncertainMark outcome={outcome} />
-      {extras}
+      {showExtras ? <OutcomeExtras outcome={outcome} /> : null}
     </>
   )
 }

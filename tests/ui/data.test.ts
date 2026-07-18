@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { EconomySnapshot } from '../../src/engine/economy';
 import {
-  countBySource, displayUnits, fmtValue, medianBySource, rescaleThreshold, unitRate,
+  countBySource, displayUnits, fmtChange, fmtValue, medianBySource, rescaleThreshold, unitRate,
 } from '../../src/ui/economy/data';
 
 describe('fmtValue', () => {
@@ -21,6 +21,20 @@ describe('fmtValue', () => {
     expect(fmtValue(1e-7)).toBe('0.0000001');
     expect(fmtValue(5e-8)).toBe('0.00000005');
     expect(fmtValue(2.7e-5)).toBe('0.00003');
+  });
+});
+
+describe('fmtChange (the 7d column, one token that never wraps)', () => {
+  it('keeps one decimal for ordinary swings', () => {
+    expect(fmtChange(12.34)).toBe('12.3%');
+    expect(fmtChange(-99.9)).toBe('-99.9%');
+    expect(fmtChange(999.94)).toBe('999.9%');
+  });
+
+  it('compacts four-digit-plus swings to a k suffix instead of wrapping', () => {
+    expect(fmtChange(1000)).toBe('1.0k%');
+    expect(fmtChange(5231)).toBe('5.2k%');
+    expect(fmtChange(-1234.5)).toBe('-1.2k%');
   });
 });
 

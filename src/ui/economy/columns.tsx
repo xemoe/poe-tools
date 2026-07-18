@@ -5,8 +5,8 @@
 import type { TableColumn } from "react-data-table-component"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
-import { OutcomeChip } from "../components/OutcomeChip"
-import { factsFor, fmtValue, unitShort } from "./data"
+import { OutcomeChip, OutcomeExtras } from "../components/OutcomeChip"
+import { factsFor, fmtChange, fmtValue, unitShort } from "./data"
 import type { EconomyRow } from "./data"
 import { heatText } from "./heat"
 import type { HeatScale } from "./heat"
@@ -15,9 +15,17 @@ import type { ThemeMode } from "./useThemeMode"
 function ItemCell({ row }: { row: EconomyRow }) {
   const { line } = row
   return (
-    <div className="py-1">
+    <div className="min-w-0 py-1">
       <div className="font-medium">{line.name}</div>
       {line.baseType !== line.name ? <div className="text-xs text-muted-foreground">{line.baseType}</div> : null}
+      {/* The verdict's annotations (alert sound, minimap icon, beam, ...) live
+          HERE, not next to the in-game chip: the In game column stays purely
+          "what the drop looks like". Each extra span carries its own ml-1.5
+          (the compare page's inline spacing); -ml-1.5 zeroes the first one on
+          every wrapped line. */}
+      <div className="-ml-1.5 flex flex-wrap items-center">
+        <OutcomeExtras outcome={row.outcome} />
+      </div>
     </div>
   )
 }
@@ -26,9 +34,9 @@ function ChangeCell({ change }: { change: number | undefined }) {
   if (change === undefined || change === 0) return <span className="text-muted-foreground">—</span>
   const cls = change > 0 ? "text-success" : "text-destructive"
   return (
-    <span className={cls}>
+    <span className={cn("whitespace-nowrap tabular-nums", cls)}>
       {change > 0 ? "+" : ""}
-      {change.toFixed(1)}%
+      {fmtChange(change)}
     </span>
   )
 }
@@ -68,9 +76,11 @@ export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
         // the market knows the line by its display name (the unique's name), so
         // that is what the preview shows. min-w-0 lets the flex cell actually
         // shrink so long names WRAP (chip + this wrapper both opt in) instead
-        // of overflowing the column.
+        // of overflowing the column. showExtras=false: the annotations (sound,
+        // icon, beam) render in the Item column instead, keeping this column
+        // purely the in-game look.
         <div className="min-w-0 max-w-full whitespace-normal py-1" style={{ overflowWrap: "anywhere" }}>
-          <OutcomeChip item={{ ...row.item, name: row.line.name }} outcome={row.outcome} />
+          <OutcomeChip item={{ ...row.item, name: row.line.name }} outcome={row.outcome} showExtras={false} />
         </div>
       ),
     },
@@ -129,7 +139,7 @@ export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
     {
       id: "value",
       name: `Value (${unitShort(opts.unit)})`,
-      width: "140px",
+      width: "170px",
       right: true,
       sortable: true,
       // Sorting stays on the primary value: a positive rate preserves order,
@@ -139,10 +149,13 @@ export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
         // Heat as TEXT color, not a chip fill: the number itself carries the
         // magnitude (heat.ts heatText, AA-checked against the row surface),
         // so the column reads as figures, not as a wall of tinted boxes.
+        // 2rem = double the body size: the price is the column this page is
+        // FOR, so it reads at a glance (and at 32px the AA-pinned 4.5:1 ramp
+        // is comfortably past even the large-text bar).
         const color = opts.heat ? heatText(opts.heat.bin(row.line.value), opts.mode) : null
         return (
           <div className="w-full py-1">
-            <div className="text-right text-base font-semibold tabular-nums" style={color ? { color } : undefined}>
+            <div className="text-right text-[2rem] font-semibold leading-tight tabular-nums" style={color ? { color } : undefined}>
               {fmtValue(row.line.value * opts.rate)}
             </div>
           </div>

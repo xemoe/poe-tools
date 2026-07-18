@@ -18,10 +18,13 @@
 //   background fill here and as text color in the Value cells (heat.ts keeps
 //   both ramps on the shared bins). Fixed per loaded filter, never per facet
 //   (no recolor-on-filter), with the ink AA-picked by heat.ts.
-// - SELECTION cannot ride on background color (the tint owns it): it is a
+// - SELECTION takes the card over: the selected card swaps its heat tint for
+//   the theme's primary surface -- a neutral no heat bin can produce (the ramp
+//   is red), so the one filtered card is unmistakable at a glance -- plus the
 //   flush primary halo (a shadow utility, so the focus ring still composes
-//   with it), plus a check badge and a FILTERED label -- color is never the
-//   only channel saying "this card is the filter".
+//   with it), a check badge and a FILTERED label. Color is still never the
+//   ONLY channel saying "this card is the filter", and the tint it hides
+//   stays stated in text (medianLine) and the tooltip.
 //
 // Keyboard: the strip is ONE tab stop (a toolbar). Arrow keys / Home / End
 // move between cards -- PoE1 has 36 buckets, and 37 individual tab stops
@@ -155,9 +158,11 @@ function SourceCard({ label, count, totalLine, medianLine, swatch, selected, dim
       data-source={label}
       // A dim card's dashed edge must be visible ON ITS OWN TINT: the theme's
       // border token sits at ~1:1 against mid/dark swatches (worst in dark
-      // mode), so the dash borrows the swatch's AA-picked ink instead.
+      // mode), so the dash borrows the swatch's AA-picked ink instead. The
+      // SELECTED card drops its tint entirely (see the header note): primary
+      // fill below, so no inline colors here.
       style={
-        swatch
+        swatch && !selected
           ? { background: swatch.bg, color: swatch.ink, ...(dim ? { borderColor: swatch.ink } : {}) }
           : undefined
       }
@@ -169,24 +174,27 @@ function SourceCard({ label, count, totalLine, medianLine, swatch, selected, dim
         // than blinking the halo away.
         !selected && "hover:shadow-md",
         "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-        !swatch && "bg-card",
-        // Selection = a flush primary halo. A shadow UTILITY on purpose: it
-        // composes with the focus-visible ring (both feed box-shadow via
-        // --tw-* vars), where an inline box-shadow would override the ring.
-        selected && "border-primary shadow-[0_0_0_2.5px_var(--primary)]",
+        !swatch && !selected && "bg-card",
+        // Selection = the primary surface + a flush primary halo. The halo is
+        // a shadow UTILITY on purpose: it composes with the focus-visible ring
+        // (both feed box-shadow via --tw-* vars), where an inline box-shadow
+        // would override the ring.
+        selected && "border-primary bg-primary text-primary-foreground shadow-[0_0_0_2.5px_var(--primary)]",
         // A card with nothing behind it under the current filters stays put
         // (stable strip, its tint still means its price) but says so: dashed
         // edge + the visible 0. It still toggles -- selecting it and relaxing
         // another filter is a legitimate path.
         dim && "border-dashed",
-        dim && !swatch && "border-muted-foreground text-muted-foreground",
+        dim && !swatch && !selected && "border-muted-foreground text-muted-foreground",
       )}
     >
       <span className="flex max-w-full items-center gap-[0.35rem] text-xs font-medium">
         {selected ? (
+          // Inverted against the card's primary fill, or the badge would
+          // vanish primary-on-primary.
           <span
             aria-hidden
-            className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-primary text-[9px] font-bold leading-none text-primary-foreground"
+            className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-primary-foreground text-[9px] font-bold leading-none text-primary"
           >
             ✓
           </span>
@@ -195,11 +203,9 @@ function SourceCard({ label, count, totalLine, medianLine, swatch, selected, dim
             shrink below the nowrap text, overflowing instead of eliding. */}
         <span className="min-w-0 truncate">{label}</span>
         {selected ? (
-          // On a tinted card the label borrows the swatch's AA-picked ink;
-          // aria-pressed already tells assistive tech, this tells everyone.
-          <span className="shrink-0 text-[10px] font-semibold" style={{ color: swatch ? swatch.ink : "var(--primary)" }}>
-            FILTERED
-          </span>
+          // Inherits the card's primary-foreground ink; aria-pressed already
+          // tells assistive tech, this tells everyone.
+          <span className="shrink-0 text-[10px] font-semibold">FILTERED</span>
         ) : null}
       </span>
       {/* Proportional figures on purpose: a standalone stat value, not a column. */}

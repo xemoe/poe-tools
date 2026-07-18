@@ -43,6 +43,14 @@ export function fmtValue(v: number): string {
   return v.toFixed(2)
 }
 
+/** Percent text for the 7d column. Four-digit-plus swings (poe.ninja reports
+ * +5000% on fresh-league items) compact to a "k" suffix so the cell stays ONE
+ * short token that never wraps; everything else keeps one decimal. toFixed
+ * carries the minus sign; the caller adds the "+". */
+export function fmtChange(change: number): string {
+  return Math.abs(change) >= 1000 ? `${(change / 1000).toFixed(1)}k%` : `${change.toFixed(1)}%`
+}
+
 const isUsableRate = (rate: number | undefined): rate is number =>
   rate !== undefined && Number.isFinite(rate) && rate > 0
 

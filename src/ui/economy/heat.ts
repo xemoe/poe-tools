@@ -19,10 +19,12 @@ import type { ThemeMode } from "./useThemeMode"
 
 export const HEAT_BINS = 7
 
-// The documented sequential blue ramp, steps 100/200/300/400/500/600/700 --
-// verbatim from the reference palette instance, not eyeballed values.
+// The sequential RED ramp, steps 100/200/300/400/500/600/700 -- the reference
+// blue ramp's lightness ladder with the hue moved to red (price heat reads as
+// literal heat). Strictly monotone luminance + AA ink per step, pinned by the
+// same tests that pinned the blue original.
 export const HEAT_RAMP: readonly string[] = [
-  "#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b",
+  "#fbd7d7", "#f5b0b0", "#ec8585", "#e25656", "#c13a3a", "#972423", "#6a1413",
 ]
 
 const INK_DARK = "#0b0b0b"
@@ -75,8 +77,8 @@ export function heatSwatch(bin: number, mode: ThemeMode): HeatSwatch {
 // by tests. That is why light steps 0-1 sit darker than a naive extension of
 // the chip ramp would.
 export const HEAT_TEXT_RAMP: Record<ThemeMode, readonly string[]> = {
-  light: ["#6b778a", "#5373a8", "#3f70c2", "#2f61c0", "#2450a8", "#1a3d88", "#102a66"],
-  dark: ["#8b98ab", "#84a7d4", "#83b4ea", "#8ec3fb", "#a2d1ff", "#c1dfff", "#e4f1ff"],
+  light: ["#846e6e", "#9d5551", "#b04340", "#a93532", "#912827", "#731c1b", "#521111"],
+  dark: ["#a89292", "#c29090", "#d98f8f", "#ef9090", "#fba3a3", "#ffc2c2", "#ffe4e4"],
 }
 
 /** Text color for a bin (0..HEAT_BINS-1) -- the Value column's rendering of
