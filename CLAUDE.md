@@ -41,6 +41,7 @@ newest; never edit an older one. The patch folders are **staging** — editing t
 | `src/cli/update.ts` | The three-way FilterBlade update report (per-game via `GAME_CONFIGS` + `--game`/auto-detect). |
 | `src/cli/economy.ts` | The poe.ninja snapshot fetcher (per-game bucket lists + curated class hints in `GAME_APIS`; pure normalize/dedupe/render functions, `scripts/economy.mjs` owns process/network/writes). poe.ninja sends NO CORS headers — that is WHY this is a CLI and the browser loads committed snapshots. |
 | `tests/**/*.test.ts` | The suite: 222 tests (vitest). Goldens read BOTH real filters from disk. Economy tests use in-memory fixtures — never the committed data files (those regenerate). |
+| `.github/workflows/pages.yml` | Deploys `tools/` to GitHub Pages (`https://xemoe.github.io/poe-tools/`; tools/ is the site root, economy-review doubles as `index.html`) on pushes to main that touch `tools/`. **No build** — the committed artifacts ARE the site; the workflow's `verify:bundle` step only guards against deploying a stale one. |
 
 ## Deploy (either game)
 
