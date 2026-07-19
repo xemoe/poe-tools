@@ -819,6 +819,24 @@
     if (!Array.isArray(x.lines)) return false;
     return x.lines.every(isEconomyLine);
   }
+  var ECONOMY_DATA_MARKER = "/*__FC_ECONOMY_JSON__*/";
+  function extractEconomySnapshot(text) {
+    const at = text.indexOf(ECONOMY_DATA_MARKER);
+    let jsonText = text;
+    if (at !== -1) {
+      const start = at + ECONOMY_DATA_MARKER.length;
+      const end = text.lastIndexOf("})();");
+      if (end <= start) return null;
+      jsonText = text.slice(start, end).trimEnd();
+      if (jsonText.endsWith(";")) jsonText = jsonText.slice(0, -1);
+    }
+    try {
+      const parsed = JSON.parse(jsonText);
+      return isEconomySnapshot(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
   var isUniqueBucket = (ninjaType) => ninjaType.startsWith("Unique");
   function lineContext(line, base) {
     const ctx = { ...base };
@@ -1159,6 +1177,7 @@
     detectGame,
     buildEconomyEntries,
     convertValue,
+    extractEconomySnapshot,
     isEconomySnapshot
   };
   var globalScope = globalThis;

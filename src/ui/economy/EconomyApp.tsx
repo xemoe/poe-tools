@@ -29,6 +29,7 @@ import { ThemeToggle } from "../components/ThemeToggle"
 import { engine } from "../fc"
 import { loadFilterFile } from "../lib/filter-file"
 import type { LoadedFilter } from "../lib/filter-file"
+import { loadSnapshotFile } from "../lib/snapshot-file"
 import { buildColumns } from "./columns"
 import {
   countVerdicts, displayUnits, fmtValue, readSnapshot, rescaleThreshold, unitRate, unitShort,
@@ -38,15 +39,32 @@ import { buildHeatScale, heatGradient } from "./heat"
 import type { HeatScale } from "./heat"
 import { rdtTheme } from "./rdtTheme"
 import { RuleExpand } from "./RuleExpand"
+import { SnapshotCard } from "./SnapshotCard"
+import type { SnapshotNote } from "./SnapshotCard"
 import { SourceCards } from "./SourceCards"
 import { useThemeMode } from "./useThemeMode"
 import type { ThemeMode } from "./useThemeMode"
 
 type Verdict = "all" | "show" | "hide" | "uncertain"
 
+/** One user-provided snapshot, remembered per game so a PoE1 upload survives
+ * switching to a PoE2 filter and back. */
+interface UploadedSnapshot {
+  name: string
+  snapshot: EconomySnapshot
+}
+
 export function EconomyApp() {
   const [filter, setFilter] = useState<LoadedFilter | null>(null)
   const [gameOverride, setGameOverride] = useState<Game | null>(null)
+  // Snapshots the user dropped on the SnapshotCard, keyed by the game the FILE
+  // declares -- never guessed from the loaded filter. An upload overrides the
+  // bundled snapshot for its game; the bundled one stays reachable via revert.
+  const [uploads, setUploads] = useState<Partial<Record<Game, UploadedSnapshot>>>({})
+  // Which game's upload arrived last -- only used to pick what the card shows
+  // before any filter names a game.
+  const [lastUpload, setLastUpload] = useState<Game | null>(null)
+  const [snapshotNote, setSnapshotNote] = useState<SnapshotNote | null>(null)
   const [rows, setRows] = useState<EconomyRow[] | null>(null)
   const [evaluating, setEvaluating] = useState(false)
   const [fatalError, setFatalError] = useState<string | null>(null)
@@ -68,11 +86,16 @@ export function EconomyApp() {
   const mode = useThemeMode()
 
   const game: Game | null = gameOverride ?? filter?.game ?? null
-  const snapshot = useMemo(() => (game ? readSnapshot(game) : null), [game])
-  // The header/snapshot-card always show SOME snapshot (poe1 until a filter
-  // picks a game). Memoized on [game] so readSnapshot's full validation of the
-  // ~12k-line data does NOT re-run on every search keystroke's re-render.
-  const displaySnapshot = useMemo(() => snapshot ?? readSnapshot("poe1"), [snapshot])
+  // The bundled snapshots never change while the page is open; validate each
+  // ONCE, not on every search keystroke's re-render (readSnapshot fully
+  // validates the ~12k-line data).
+  const bundled = useMemo(() => ({ poe1: readSnapshot("poe1"), poe2: readSnapshot("poe2") }), [])
+  // The active game's snapshot: the user's upload wins over the bundled data.
+  const snapshot = game ? (uploads[game]?.snapshot ?? bundled[game]) : null
+  // The header/snapshot-card always show SOME snapshot before a filter picks a
+  // game: the freshest upload first, then whichever bundled file exists.
+  const displaySnapshot =
+    snapshot ?? (lastUpload ? (uploads[lastUpload]?.snapshot ?? null) : null) ?? bundled.poe1 ?? bundled.poe2
 
   const units = useMemo(() => (snapshot ? displayUnits(snapshot) : []), [snapshot])
   const unit =
@@ -90,6 +113,60 @@ export function EconomyApp() {
     setUnitChoice(next)
   }
 
+  // Provenance of the snapshot the card DISPLAYS: which game it belongs to,
+  // whether it came from an upload (and its file name), and whether a bundled
+  // snapshot still exists to revert to.
+  const shownGame: Game | null = displaySnapshot?.game ?? game
+  const shownUpload = shownGame !== null ? uploads[shownGame] : undefined
+  const isUploadShown = displaySnapshot !== null && shownUpload?.snapshot === displaySnapshot
+  const uploadName = isUploadShown && shownUpload !== undefined ? shownUpload.name : null
+  const canRevert = isUploadShown && shownGame !== null && bundled[shownGame] !== null
+
+  async function handleSnapshotFile(file: File) {
+    const loaded = await loadSnapshotFile(file)
+    if (loaded.snapshot === null) {
+      setSnapshotNote({ kind: "error", text: `${loaded.name}: ${loaded.error ?? "could not be read."}` })
+      return
+    }
+    const snap = loaded.snapshot
+    if (game !== null && snap.game === game) {
+      // Replacing the ACTIVE snapshot may change the effective display unit
+      // (different primary, or the chosen unit loses its rate). A typed
+      // min-value threshold would then silently mean a different price, so
+      // unit state resets rather than lies. Same-unit uploads keep everything.
+      const nextUnit =
+        unitChoice !== null && displayUnits(snap).includes(unitChoice) ? unitChoice : snap.primary
+      if (nextUnit !== unit) {
+        setUnitChoice(null)
+        setMinValue("")
+      }
+      setSnapshotNote(null)
+    } else if (game !== null) {
+      // Kept, not rejected: the upload is remembered for ITS game, and the
+      // note says so instead of silently ignoring the file.
+      const label = snap.game === "poe1" ? "PoE1" : "PoE2"
+      setSnapshotNote({
+        kind: "info",
+        text: `${loaded.name} is a ${label} snapshot — it will be used when a ${label} filter is loaded.`,
+      })
+    } else {
+      setSnapshotNote(null)
+    }
+    setUploads((prev) => ({ ...prev, [snap.game]: { name: loaded.name, snapshot: snap } }))
+    setLastUpload(snap.game)
+  }
+
+  function revertSnapshot() {
+    if (shownGame === null) return
+    setUploads((prev) => {
+      const next = { ...prev }
+      delete next[shownGame]
+      return next
+    })
+    setSnapshotNote(null)
+    if (lastUpload === shownGame) setLastUpload(null)
+  }
+
   async function handleFile(file: File) {
     const loaded = await loadFilterFile(file)
     setFilter(loaded)
@@ -105,6 +182,9 @@ export function EconomyApp() {
     setSource(null)
     setMinValue("")
     setUnitChoice(null)
+    // Uploaded snapshots deliberately SURVIVE a filter change (upload once,
+    // review many filters) -- but the note about the previous pairing doesn't.
+    setSnapshotNote(null)
   }
 
   // Same paint-then-block pattern as App.tsx's compare effect: passive effects
@@ -209,10 +289,11 @@ export function EconomyApp() {
     if (!snapshot) {
       return (
         <div className="mt-6 rounded-lg border border-destructive bg-accent/50 p-4 text-sm">
-          <b>No {game === "poe1" ? "PoE1" : "PoE2"} economy snapshot is loaded.</b> This page needs the committed
-          data file <code className="font-mono">tools/economy.{game}.js</code> next to it. To (re)generate it, run{" "}
-          <code className="font-mono">npm run economy -- --game {game}</code> and reload this page. (Only that
-          command talks to poe.ninja — this page itself makes no network requests.)
+          <b>No {game === "poe1" ? "PoE1" : "PoE2"} price snapshot is loaded.</b> Drop one on the{" "}
+          <b>Price snapshot</b> card above — either the data file written by{" "}
+          <code className="font-mono">npm run economy -- --game {game}</code> (
+          <code className="font-mono">tools/economy.{game}.js</code>) or its raw JSON. This page never fetches
+          prices itself (poe.ninja sends no CORS headers), so the snapshot has to come to it.
         </div>
       )
     }
@@ -373,24 +454,34 @@ export function EconomyApp() {
         </div>
         <p className="mx-auto mt-1.5 max-w-7xl text-sm text-muted-foreground">
           Drop a loot filter below to evaluate every priced item from poe.ninja against it. Everything runs
-          locally in this page; the prices are a committed snapshot ({snapshotSummary(displaySnapshot)}), not a
-          live feed.
+          locally in this page; the prices are a bundled snapshot ({snapshotSummary(displaySnapshot)}), not a
+          live feed — drop a newer snapshot file on the <b>Price snapshot</b> card to bring your own.
         </p>
       </header>
 
       <div className="mx-auto max-w-7xl px-5 pb-12">
         <section className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <DropZone who="your" loaded={filter} onFile={(file) => void handleFile(file)} />
-          <SnapshotCard game={game} snapshot={displaySnapshot} unit={unit} />
+          <SnapshotCard
+            game={game}
+            snapshot={displaySnapshot}
+            unit={unit}
+            uploadName={uploadName}
+            canRevert={canRevert}
+            note={snapshotNote}
+            onFile={(file) => void handleSnapshotFile(file)}
+            onRevert={revertSnapshot}
+          />
         </section>
 
         {renderBody()}
 
         <footer className="mt-10 border-t pt-4 text-xs text-muted-foreground">
           PoE Filter Economy Review — a local, read-only tool for Path of Exile 1 and 2 filters. Prices:
-          poe.ninja snapshots committed as <code className="font-mono">tools/economy.&lt;game&gt;.js</code>{" "}
-          (refresh with <code className="font-mono">npm run economy</code>). This page makes no network
-          requests and writes no files.
+          poe.ninja snapshots bundled as <code className="font-mono">tools/economy.&lt;game&gt;.js</code>{" "}
+          (refresh with <code className="font-mono">npm run economy</code>) or dropped on the Price snapshot
+          card. This page makes no network requests and writes no files; dropped files never leave your
+          browser.
         </footer>
       </div>
     </>
@@ -400,30 +491,6 @@ export function EconomyApp() {
 function snapshotSummary(snap: EconomySnapshot | null): string {
   if (!snap) return "no snapshot loaded"
   return `${snap.league}, ${new Date(snap.fetchedAt).toLocaleDateString()}`
-}
-
-// `unit` is the page's DISPLAY unit, not the data file's: every number on the
-// page follows the toggle, so a card naming the snapshot's fixed primary here
-// would invite reading toggled values in the wrong currency.
-function SnapshotCard({ game, snapshot: snap, unit }: { game: Game | null; snapshot: EconomySnapshot | null; unit: string }) {
-  const shown: Game = snap?.game ?? game ?? "poe1"
-  return (
-    <div className="rounded-xl border bg-card px-5 py-4 text-sm">
-      <div className="font-semibold">Price snapshot</div>
-      {snap ? (
-        <div className="mt-1 text-muted-foreground">
-          <b className="text-foreground">{shown === "poe1" ? "PoE1" : "PoE2"}</b> · league{" "}
-          <b className="text-foreground">{snap.league}</b> · {snap.lines.length.toLocaleString()} priced items ·
-          fetched {new Date(snap.fetchedAt).toLocaleString()} · values in {unit}
-          {game === null ? <div className="mt-1 text-xs">Showing {shown} until a filter is loaded.</div> : null}
-        </div>
-      ) : (
-        <div className="mt-1 text-muted-foreground">
-          No committed snapshot for <b>{shown}</b>. Run <code className="font-mono">npm run economy</code>.
-        </div>
-      )}
-    </div>
-  )
 }
 
 // The heat scale's legend: without it the color is just decoration. Log

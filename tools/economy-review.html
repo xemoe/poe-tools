@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Evaluate a Path of Exile 1 or 2 loot filter against poe.ninja prices — fully client-side, no network requests; bring your own price snapshot file for fresh prices.">
 <title>PoE Filter Economy Review</title>
 <script>
 // Theme bootstrap. Runs before first paint so the saved choice (shared with
@@ -26,7 +27,8 @@
      ORDER MATTERS: engine.bundle.js defines the global FC; the economy.<game>.js
      data files (written by `npm run economy`) define FC_ECONOMY; and
      economy.bundle.js (the React page) reads both. The data files are optional --
-     the page explains what to run if one is missing. -->
+     a snapshot file can also be DROPPED onto the page's Price snapshot card,
+     which is how a hosted (github.io) copy stays usable with fresh prices. -->
 <script src="engine.bundle.js"></script>
 <script src="economy.poe1.js"></script>
 <script src="economy.poe2.js"></script>

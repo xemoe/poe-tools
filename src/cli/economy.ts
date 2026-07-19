@@ -30,7 +30,10 @@
 // is left to filter-derived evidence or an honest null at evaluation time.
 // A wrong hint would be a confident wrong answer, the one thing this engine
 // never produces on purpose.
-import { isEconomySnapshot, type EconomyLine, type EconomySnapshot } from '../engine/economy';
+import {
+  ECONOMY_DATA_MARKER, extractEconomySnapshot, isEconomySnapshot,
+  type EconomyLine, type EconomySnapshot,
+} from '../engine/economy';
 import type { Game } from '../engine/game';
 
 // ---------------------------------------------------------------------------
@@ -318,8 +321,6 @@ export function dedupeLines(lines: EconomyLine[]): EconomyLine[] {
 // Data-file emission + re-extraction (the round-trip the tests pin)
 // ---------------------------------------------------------------------------
 
-const DATA_MARKER = '/*__FC_ECONOMY_JSON__*/';
-
 // The league name comes from poe.ninja (unversioned, per the module header
 // treated as untrusted) or straight from `--league`. The JSON PAYLOAD is safe
 // -- JSON.stringify escapes it -- but the human-readable BANNER interpolates it
@@ -342,27 +343,20 @@ export function renderDataFile(snapshot: EconomySnapshot): string {
     `(function () {`,
     `  var scope = typeof globalThis !== 'undefined' ? globalThis : window;`,
     `  scope.FC_ECONOMY = scope.FC_ECONOMY || {};`,
-    `  scope.FC_ECONOMY[${JSON.stringify(snapshot.game)}] = ${DATA_MARKER}${json};`,
+    `  scope.FC_ECONOMY[${JSON.stringify(snapshot.game)}] = ${ECONOMY_DATA_MARKER}${json};`,
     `})();`,
     ``,
   ].join('\n');
 }
 
-/** Reads the snapshot back out of a rendered data file (tests + tooling). */
+/** Reads the snapshot back out of a rendered data file (tests + tooling).
+ * The extraction itself lives in the engine (extractEconomySnapshot) because
+ * the economy page reuses it for uploaded snapshot files -- but THIS wrapper
+ * only accepts real data files: bare JSON has no business in the repo's
+ * generated tools/economy.<game>.js round-trip. */
 export function extractSnapshot(dataFileText: string): EconomySnapshot | null {
-  const at = dataFileText.indexOf(DATA_MARKER);
-  if (at === -1) return null;
-  const start = at + DATA_MARKER.length;
-  const end = dataFileText.lastIndexOf(';');
-  if (end <= start) return null;
-  // The marker pins the JSON start; the payload runs to the last `;})();` tail.
-  const jsonText = dataFileText.slice(start, dataFileText.lastIndexOf('})();')).trimEnd();
-  try {
-    const parsed: unknown = JSON.parse(jsonText.endsWith(';') ? jsonText.slice(0, -1) : jsonText);
-    return isEconomySnapshot(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
+  if (!dataFileText.includes(ECONOMY_DATA_MARKER)) return null;
+  return extractEconomySnapshot(dataFileText);
 }
 
 // ---------------------------------------------------------------------------

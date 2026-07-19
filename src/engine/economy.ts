@@ -127,6 +127,42 @@ export function isEconomySnapshot(x: unknown): x is EconomySnapshot {
 }
 
 // ---------------------------------------------------------------------------
+// Snapshot extraction -- one parser for BOTH shapes a snapshot travels in:
+// the committed classic-script data file (tools/economy.<game>.js, marked with
+// ECONOMY_DATA_MARKER by the CLI's renderDataFile) and the bare JSON payload.
+// Shared engine code because the CLI reads its own files back AND the economy
+// page accepts either shape as an uploaded file.
+// ---------------------------------------------------------------------------
+
+/** Pins where the JSON payload starts inside a rendered data file. */
+export const ECONOMY_DATA_MARKER = '/*__FC_ECONOMY_JSON__*/';
+
+/**
+ * Reads a snapshot out of either a rendered data file or raw JSON text.
+ * Returns null -- never throws -- on anything that is not a valid snapshot;
+ * the caller decides how to report "not a snapshot".
+ */
+export function extractEconomySnapshot(text: string): EconomySnapshot | null {
+  const at = text.indexOf(ECONOMY_DATA_MARKER);
+  let jsonText = text;
+  if (at !== -1) {
+    // Data file: the payload runs from the marker to the IIFE's `})();` tail,
+    // with the statement's own `;` trimmed off.
+    const start = at + ECONOMY_DATA_MARKER.length;
+    const end = text.lastIndexOf('})();');
+    if (end <= start) return null;
+    jsonText = text.slice(start, end).trimEnd();
+    if (jsonText.endsWith(';')) jsonText = jsonText.slice(0, -1);
+  }
+  try {
+    const parsed: unknown = JSON.parse(jsonText);
+    return isEconomySnapshot(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Context construction
 // ---------------------------------------------------------------------------
 
