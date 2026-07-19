@@ -1,6 +1,6 @@
 # poe2-filters-xemoe
 
-Customized [NeverSink](https://www.filterblade.xyz) loot filters for **Path of Exile 2 and Path of Exile 1**, plus the tooling built to answer the two questions that keep coming up about them: *what does this filter actually do to my drops?* and *did that FilterBlade re-download just silently drop one of my customizations?*
+Customized [NeverSink](https://github.com/NeverSinkDev) loot filters for **Path of Exile 2 and Path of Exile 1**, plus the tooling built to answer the two questions that keep coming up about them: *what does this filter actually do to my drops?* and *did that FilterBlade re-download just silently drop one of my customizations?*
 
 The repo has two halves, and they are deliberately independent:
 
@@ -152,3 +152,15 @@ The stock dirs' line endings differ on purpose — each matches its upstream Nev
 No build, no lint, no CI, no validator. **The game client loading the file is the only thing that validates filter syntax.** The npm toolchain exists for `src/` and `tests/` only. Keeping that line clean is what keeps the browser tool double-clickable.
 
 Tests that need a modified filter build the variant **in memory**. Never on disk.
+
+---
+
+## Credits
+
+Everything here builds on other people's work:
+
+- **[NeverSink](https://github.com/NeverSinkDev)** — both filters are his: [NeverSink-Filter](https://github.com/NeverSinkDev/NeverSink-Filter) for PoE1 and [NeverSink-Filter-for-PoE2](https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2) for PoE2. The stock tiers in each `neversink/` dir are unmodified copies of those releases.
+- **[FilterBlade](https://www.filterblade.xyz)** — the filter editor by NeverSink and the FilterBlade team, where all customization actually happens. This repo just version-controls its exports and reports on them.
+- **[poe.ninja](https://poe.ninja)** — the economy data behind `economy-review`. The committed `tools/economy.<game>.js` snapshots are fetched from its API by `npm run economy`.
+
+This repo is not affiliated with any of them. If the filters are useful to you, consider supporting NeverSink and FilterBlade directly.
