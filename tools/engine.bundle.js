@@ -806,7 +806,7 @@
   var isOptional = (v, t) => v === void 0 || typeof v === t;
   function isEconomyLine(x) {
     if (!isRecord(x)) return false;
-    return typeof x.name === "string" && typeof x.baseType === "string" && typeof x.ninjaType === "string" && typeof x.value === "number" && Number.isFinite(x.value) && isOptional(x.classHint, "string") && isOptional(x.listingCount, "number") && isOptional(x.change, "number") && isOptional(x.detailsId, "string") && isOptional(x.links, "number") && isOptional(x.gemLevel, "number") && isOptional(x.gemQuality, "number") && isOptional(x.mapTier, "number") && isOptional(x.levelRequired, "number") && isOptional(x.corrupted, "boolean") && isOptional(x.variant, "string") && isOptional(x.variants, "number");
+    return typeof x.name === "string" && typeof x.baseType === "string" && typeof x.ninjaType === "string" && typeof x.value === "number" && Number.isFinite(x.value) && isOptional(x.classHint, "string") && isOptional(x.listingCount, "number") && isOptional(x.change, "number") && isOptional(x.detailsId, "string") && isOptional(x.links, "number") && isOptional(x.gemLevel, "number") && isOptional(x.gemQuality, "number") && isOptional(x.mapTier, "number") && isOptional(x.levelRequired, "number") && isOptional(x.corrupted, "boolean") && isOptional(x.variant, "string") && isOptional(x.variants, "number") && isOptional(x.icon, "string") && (x.explicitMods === void 0 || Array.isArray(x.explicitMods) && x.explicitMods.every((m) => typeof m === "string")) && isOptional(x.exchange, "boolean");
   }
   function isEconomySnapshot(x) {
     if (!isRecord(x)) return false;

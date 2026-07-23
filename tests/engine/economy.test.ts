@@ -45,6 +45,17 @@ describe('isEconomySnapshot (unit)', () => {
       ...snapshot('poe1', [{ ...line({ name: 'X', ninjaType: 'Currency' }), value: Number.NaN }]),
     })).toBe(false);
   });
+
+  it('accepts the detail-panel fields (icon, explicitMods, exchange), rejects malformed ones', () => {
+    const detail = line({
+      name: 'X', ninjaType: 'Currency',
+      icon: 'https://web.poecdn.com/x.png', explicitMods: ['+1 to Level'], exchange: true,
+    });
+    expect(isEconomySnapshot(snapshot('poe1', [detail]))).toBe(true);
+    expect(isEconomySnapshot(snapshot('poe1', [{ ...detail, icon: 5 as unknown as string }]))).toBe(false);
+    expect(isEconomySnapshot(snapshot('poe1', [{ ...detail, explicitMods: [1] as unknown as string[] }]))).toBe(false);
+    expect(isEconomySnapshot(snapshot('poe1', [{ ...detail, exchange: 'yes' as unknown as boolean }]))).toBe(false);
+  });
 });
 
 describe('convertValue (unit)', () => {

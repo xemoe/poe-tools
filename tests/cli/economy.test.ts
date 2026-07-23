@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  dedupeLines, extractCore, extractSnapshot, gemQualityFromVariant, GAME_APIS, main,
+  cleanModText, dedupeLines, extractCore, extractSnapshot, gemQualityFromVariant, GAME_APIS, main,
   mapTierFromDetailsId, normalizeExchange, normalizeStash, parseArgs, parseLeagues, renderDataFile,
 } from '../../src/cli/economy';
 import type { FetchLike } from '../../src/cli/economy';
@@ -24,6 +24,12 @@ const POE1_STASH_UNIQUE = {
       itemClass: 3, sparkLine: { totalChange: -2.5, data: [] }, itemType: 'Staff',
       chaosValue: 185580, exaltedValue: 45044, divineValue: 300, count: 1,
       detailsId: 'soulwrest-ezomyte-staff-6l', listingCount: 62,
+      icon: 'https://web.poecdn.com/gen/image/abc/Soulwrest.png',
+      explicitModifiers: [
+        { text: 'Minions deal (30-40)% increased Damage', optional: false },
+        { text: '+(60-80) to maximum [EnergyShield|Energy Shield]', optional: false },
+        { text: 42 }, // malformed entry -> skipped, never crashes
+      ],
     },
     { id: 1, name: 'No Price', baseType: 'Ezomyte Staff' }, // no chaosValue -> skipped
     { id: 2, chaosValue: 5 }, // no name -> skipped
@@ -57,7 +63,10 @@ const POE1_EXCHANGE_CARDS = {
     { id: 'orphaned-price', primaryValue: 5 }, // no items[] entry -> skipped
   ],
   items: [
-    { id: 'arrogance-of-the-vaal', name: 'Arrogance of the Vaal', category: 'Cards', detailsId: 'arrogance-of-the-vaal' },
+    {
+      id: 'arrogance-of-the-vaal', name: 'Arrogance of the Vaal', category: 'Cards',
+      detailsId: 'arrogance-of-the-vaal', image: '/gen/image/xyz/ArroganceOfTheVaal.png',
+    },
   ],
 };
 
@@ -118,6 +127,20 @@ describe('normalizeStash (unit)', () => {
     expect(normalizeStash('poe1', { ninjaType: 'X' }, { lines: 'nope' })).toEqual([]);
     expect(normalizeStash('poe1', { ninjaType: 'X' }, { lines: [42, null] })).toEqual([]);
   });
+
+  it('captures the icon URL and cleaned explicit mods; stash lines are never exchange', () => {
+    const [l] = normalizeStash('poe1', bucket(poe1Stash, 'UniqueWeapon'), POE1_STASH_UNIQUE);
+    expect(l.icon).toBe('https://web.poecdn.com/gen/image/abc/Soulwrest.png');
+    expect(l.explicitMods).toEqual([
+      'Minions deal (30-40)% increased Damage',
+      '+(60-80) to maximum Energy Shield', // [EnergyShield|Energy Shield] markup stripped
+    ]);
+    expect(l.exchange).toBeUndefined();
+    // A line without the fields simply lacks them (poe.ninja has no contract).
+    const [gem] = normalizeStash('poe1', bucket(poe1Stash, 'SkillGem'), POE1_STASH_GEM);
+    expect(gem.icon).toBeUndefined();
+    expect(gem.explicitMods).toBeUndefined();
+  });
 });
 
 describe('normalizeExchange (unit)', () => {
@@ -130,6 +153,12 @@ describe('normalizeExchange (unit)', () => {
     expect(l.value).toBe(38.66);
     expect(l.classHint).toBe('Divination Cards');
     expect(l.change).toBe(-37.5);
+  });
+
+  it('marks every exchange line as Currency-Exchange-traded and absolutizes items[] image paths', () => {
+    const [l] = normalizeExchange('poe1', bucket(poe1Exchange, 'DivinationCard'), POE1_EXCHANGE_CARDS);
+    expect(l.exchange).toBe(true);
+    expect(l.icon).toBe('https://web.poecdn.com/gen/image/xyz/ArroganceOfTheVaal.png');
   });
 
   it('extractCore reads primary + numeric rates, null on absence', () => {
@@ -154,6 +183,12 @@ describe('detail parsers (unit)', () => {
     expect(gemQualityFromVariant('5c')).toBeUndefined();
     expect(gemQualityFromVariant('Crusader')).toBeUndefined();
     expect(gemQualityFromVariant(undefined)).toBeUndefined();
+  });
+
+  it('cleanModText strips PoE2 [Tag|Display] and [Display] markup, leaves plain text alone', () => {
+    expect(cleanModText('+(100-150) to maximum [EnergyShield|Energy Shield]')).toBe('+(100-150) to maximum Energy Shield');
+    expect(cleanModText('+(10-20)% to all [ElementalDamage|Elemental] [Resistances]')).toBe('+(10-20)% to all Elemental Resistances');
+    expect(cleanModText('Minions deal 30% increased Damage')).toBe('Minions deal 30% increased Damage');
   });
 });
 

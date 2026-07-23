@@ -57,6 +57,15 @@ export interface EconomyLine {
    * collapsed into this one (the CLI keeps the most valuable representative).
    * Absent means the line stood alone. */
   variants?: number;
+  /** Absolute web.poecdn.com item-art URL, verbatim from poe.ninja (exchange
+   * lines carry a relative path the CLI absolutizes). Display-only. */
+  icon?: string;
+  /** Explicit mod texts from poe.ninja (uniques only), with the PoE2
+   * `[Tag|Display]` markup already stripped by the CLI. Display-only. */
+  explicitMods?: string[];
+  /** True when the line came from poe.ninja's exchange endpoints -- the
+   * in-game Currency Exchange market. Drives "no trade-site link" display. */
+  exchange?: boolean;
 }
 
 export interface EconomySnapshot {
@@ -110,7 +119,11 @@ function isEconomyLine(x: unknown): x is EconomyLine {
     isOptional(x.levelRequired, 'number') &&
     isOptional(x.corrupted, 'boolean') &&
     isOptional(x.variant, 'string') &&
-    isOptional(x.variants, 'number')
+    isOptional(x.variants, 'number') &&
+    isOptional(x.icon, 'string') &&
+    (x.explicitMods === undefined ||
+      (Array.isArray(x.explicitMods) && x.explicitMods.every((m) => typeof m === 'string'))) &&
+    isOptional(x.exchange, 'boolean')
   );
 }
 

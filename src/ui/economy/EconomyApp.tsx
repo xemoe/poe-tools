@@ -32,6 +32,7 @@ import { loadFilterFile } from "../lib/filter-file"
 import type { LoadedFilter } from "../lib/filter-file"
 import { loadSnapshotFile } from "../lib/snapshot-file"
 import { buildColumns } from "./columns"
+import { DetailPanel } from "./DetailPanel"
 import {
   countVerdicts, displayUnits, fmtValue, oneDivineIn, readSnapshot, rescaleThreshold, soundKey,
   unitRate, unitShort,
@@ -95,6 +96,9 @@ export function EconomyApp() {
   // Source badges -- one shared state.
   const [source, setSource] = useState<string | null>(null)
   const [minValue, setMinValue] = useState("")
+  // The row whose detail side panel is open; null = closed. Cleared whenever
+  // rows regenerate -- a panel must never outlive the row list it came from.
+  const [selected, setSelected] = useState<EconomyRow | null>(null)
   // The page's ONE price unit -- Value column, min-value input, hidden-value
   // tile, source cards all follow it, so no two numbers on screen ever wear
   // different currencies. Stored as an override (null = the snapshot's own
@@ -230,6 +234,7 @@ export function EconomyApp() {
     }
     setEvaluating(true)
     setFatalError(null)
+    setSelected(null)
     const timer = setTimeout(() => {
       try {
         const fc = engine()
@@ -258,7 +263,10 @@ export function EconomyApp() {
   }, [])
 
   const columns = useMemo(
-    () => (snapshot ? buildColumns({ heat, mode, unit, rate, onSourceClick: toggleSource, activeSource: source }) : []),
+    () =>
+      snapshot
+        ? buildColumns({ heat, mode, unit, rate, onSourceClick: toggleSource, activeSource: source, onDetail: setSelected })
+        : [],
     [snapshot, heat, mode, unit, rate, toggleSource, source],
   )
 
@@ -498,6 +506,8 @@ export function EconomyApp() {
               expandableRowsComponent={RuleExpand}
               defaultSortFieldId="value"
               defaultSortAsc={false}
+              onRowClicked={setSelected}
+              pointerOnHover
               pagination
               paginationPerPage={50}
               paginationRowsPerPageOptions={[25, 50, 100, 250]}
@@ -518,6 +528,15 @@ export function EconomyApp() {
             />
           </div>
         </section>
+
+        <DetailPanel
+          row={selected}
+          game={game}
+          league={snapshot.league}
+          unit={unit}
+          rate={rate}
+          onClose={() => setSelected(null)}
+        />
       </>
     )
   }
@@ -563,8 +582,9 @@ export function EconomyApp() {
           PoE Filter Economy Review — a local, read-only tool for Path of Exile 1 and 2 filters. Prices:
           poe.ninja snapshots bundled as <code className="font-mono">tools/economy.&lt;game&gt;.js</code>{" "}
           (refresh with <code className="font-mono">npm run economy</code>) or dropped on the Price snapshot
-          card. This page makes no network requests and writes no files; dropped files never leave your
-          browser.
+          card. This page fetches no data and writes no files (the one external load is item art in the
+          detail panel, an image the browser pulls from the PoE CDN and caches); dropped files never leave
+          your browser.
         </footer>
       </div>
     </>

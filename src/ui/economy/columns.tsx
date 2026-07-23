@@ -12,11 +12,20 @@ import { heatText } from "./heat"
 import type { HeatScale } from "./heat"
 import type { ThemeMode } from "./useThemeMode"
 
-function ItemCell({ row }: { row: EconomyRow }) {
+function ItemCell({ row, onDetail }: { row: EconomyRow; onDetail: (row: EconomyRow) => void }) {
   const { line } = row
   return (
     <div className="min-w-0 py-1">
-      <div className="font-medium">{line.name}</div>
+      {/* The row's keyboard-reachable path into the detail panel (row clicks
+          only land where a cell opts into allowRowEvents). */}
+      <button
+        type="button"
+        onClick={() => onDetail(row)}
+        title="Show item details"
+        className="cursor-pointer text-left font-medium hover:underline"
+      >
+        {line.name}
+      </button>
       {line.baseType !== line.name ? <div className="text-xs text-muted-foreground">{line.baseType}</div> : null}
       {/* The verdict's annotations (alert sound, minimap icon, beam, ...) live
           HERE, not next to the in-game chip: the In game column stays purely
@@ -31,10 +40,10 @@ function ItemCell({ row }: { row: EconomyRow }) {
 }
 
 function ChangeCell({ change }: { change: number | undefined }) {
-  if (change === undefined || change === 0) return <span className="text-muted-foreground">—</span>
+  if (change === undefined || change === 0) return <span data-tag="allowRowEvents" className="text-muted-foreground">—</span>
   const cls = change > 0 ? "text-success" : "text-destructive"
   return (
-    <span className={cn("whitespace-nowrap tabular-nums", cls)}>
+    <span data-tag="allowRowEvents" className={cn("whitespace-nowrap tabular-nums", cls)}>
       {change > 0 ? "+" : ""}
       {fmtChange(change)}
     </span>
@@ -62,6 +71,10 @@ export interface ColumnOptions {
   /** The focused source (null = all), so a row's badge can SHOW that clicking
    * it will clear the focus -- a silent toggle would vanish the row. */
   activeSource: string | null
+  /** Opens the item detail side panel. Reached from the item-name button and
+   * from plain row clicks (cells below opt in via data-tag="allowRowEvents";
+   * react-data-table-component only fires onRowClicked from tagged targets). */
+  onDetail: (row: EconomyRow) => void
 }
 
 export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
@@ -79,7 +92,7 @@ export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
         // of overflowing the column. showExtras=false: the annotations (sound,
         // icon, beam) render in the Item column instead, keeping this column
         // purely the in-game look.
-        <div className="min-w-0 max-w-full whitespace-normal py-1" style={{ overflowWrap: "anywhere" }}>
+        <div data-tag="allowRowEvents" className="min-w-0 max-w-full whitespace-normal py-1" style={{ overflowWrap: "anywhere" }}>
           <OutcomeChip item={{ ...row.item, name: row.line.name }} outcome={row.outcome} showExtras={false} />
         </div>
       ),
@@ -91,7 +104,7 @@ export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
       grow: 2,
       sortable: true,
       selector: (row) => row.line.name,
-      cell: (row) => <ItemCell row={row} />,
+      cell: (row) => <ItemCell row={row} onDetail={opts.onDetail} />,
     },
     {
       id: "source",
@@ -104,7 +117,12 @@ export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
         return (
           <button
             type="button"
-            onClick={() => opts.onSourceClick(row.line.ninjaType)}
+            // stopPropagation: this click retargets the source FILTER; letting
+            // it bubble would also fire the row click and pop the detail panel.
+            onClick={(e) => {
+              e.stopPropagation()
+              opts.onSourceClick(row.line.ninjaType)
+            }}
             aria-pressed={active}
             title={active ? "Show every source again" : `Focus on ${row.line.ninjaType} only`}
             // Out of the tab order on purpose: 50 badges per page would bury a
@@ -133,7 +151,7 @@ export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
       name: "Facts",
       minWidth: "130px",
       cell: (row) => (
-        <span className="text-xs text-muted-foreground">{factsFor(row.line).join(" · ") || "—"}</span>
+        <span data-tag="allowRowEvents" className="text-xs text-muted-foreground">{factsFor(row.line).join(" · ") || "—"}</span>
       ),
     },
     {
@@ -154,8 +172,8 @@ export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
         // is comfortably past even the large-text bar).
         const color = opts.heat ? heatText(opts.heat.bin(row.line.value), opts.mode) : null
         return (
-          <div className="w-full py-1">
-            <div className="text-right text-[2rem] font-semibold leading-tight tabular-nums" style={color ? { color } : undefined}>
+          <div data-tag="allowRowEvents" className="w-full py-1">
+            <div data-tag="allowRowEvents" className="text-right text-[2rem] font-semibold leading-tight tabular-nums" style={color ? { color } : undefined}>
               {fmtValue(row.line.value * opts.rate)}
             </div>
           </div>
@@ -179,7 +197,7 @@ export function buildColumns(opts: ColumnOptions): TableColumn<EconomyRow>[] {
       sortable: true,
       selector: (row) => row.line.listingCount ?? 0,
       cell: (row) => (
-        <span className="tabular-nums text-muted-foreground">{row.line.listingCount ?? "—"}</span>
+        <span data-tag="allowRowEvents" className="tabular-nums text-muted-foreground">{row.line.listingCount ?? "—"}</span>
       ),
     },
   ]

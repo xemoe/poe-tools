@@ -174,6 +174,29 @@ export function gemQualityFromVariant(variant: string | undefined): number | und
   return m ? Number(m[1]) : undefined;
 }
 
+/** PoE2 mod texts embed lookup markup -- "[EnergyShield|Energy Shield]" or
+ * "[Resistances]" -- meant for poe.ninja's own tooltips. Strip to the display
+ * text so the committed data reads like the in-game mod line. */
+export function cleanModText(text: string): string {
+  return text.replace(/\[([^\]|]*\|)?([^\]]*)\]/g, '$2');
+}
+
+/** explicitModifiers -> cleaned texts; undefined when absent or empty. */
+function modTexts(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: string[] = [];
+  for (const m of raw) {
+    const text = str(asRecord(m)?.text);
+    if (text) out.push(cleanModText(text));
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+// Exchange items[] carry `image` as a path relative to the PoE CDN.
+const POECDN = 'https://web.poecdn.com';
+const absoluteIcon = (image: string | undefined): string | undefined =>
+  image === undefined ? undefined : image.startsWith('/') ? `${POECDN}${image}` : image;
+
 const MAP_BUCKETS = new Set(['Map', 'BlightedMap', 'BlightRavagedMap', 'UniqueMap']);
 const GEM_BUCKETS = new Set(['SkillGem', 'ImbuedGem']);
 
@@ -206,6 +229,9 @@ export function normalizeStash(game: Game, bucket: BucketConfig, json: unknown):
     if (num(r.levelRequired) !== undefined) line.levelRequired = num(r.levelRequired);
     if (typeof r.corrupted === 'boolean') line.corrupted = r.corrupted;
     if (variant) line.variant = variant;
+    if (str(r.icon)) line.icon = str(r.icon);
+    const mods = modTexts(r.explicitModifiers);
+    if (mods) line.explicitMods = mods;
     if (GEM_BUCKETS.has(bucket.ninjaType)) {
       if (num(r.gemLevel) !== undefined) line.gemLevel = num(r.gemLevel);
       const q = gemQualityFromVariant(variant);
@@ -249,12 +275,12 @@ export function normalizeExchange(_game: Game, bucket: BucketConfig, json: unkno
   const root = asRecord(json);
   const rawLines = Array.isArray(root?.lines) ? root.lines : [];
   const rawItems = Array.isArray(root?.items) ? root.items : [];
-  const nameById = new Map<string, string>();
+  const itemById = new Map<string, { name: string; icon?: string }>();
   for (const raw of rawItems) {
     const r = asRecord(raw);
     const id = str(r?.id);
     const name = str(r?.name);
-    if (id && name) nameById.set(id, name);
+    if (id && name) itemById.set(id, { name, icon: absoluteIcon(str(r?.image)) });
   }
   const out: EconomyLine[] = [];
   for (const raw of rawLines) {
@@ -262,14 +288,18 @@ export function normalizeExchange(_game: Game, bucket: BucketConfig, json: unkno
     if (!r) continue;
     const id = str(r.id);
     const value = num(r.primaryValue);
-    const name = id ? nameById.get(id) : undefined;
-    if (!id || !name || value === undefined) continue;
-    const line: EconomyLine = { name, baseType: name, ninjaType: bucket.ninjaType, value };
-    const hint = resolveHint(bucket.hint, name);
+    const item = id ? itemById.get(id) : undefined;
+    if (!id || !item || value === undefined) continue;
+    // exchange: these lines ARE the in-game Currency Exchange market -- the
+    // display layer uses the flag to say "swap at the NPC" instead of linking
+    // the trade site.
+    const line: EconomyLine = { name: item.name, baseType: item.name, ninjaType: bucket.ninjaType, value, exchange: true };
+    const hint = resolveHint(bucket.hint, item.name);
     if (hint) line.classHint = hint;
     const sparkline = asRecord(r.sparkline);
     if (sparkline && num(sparkline.totalChange) !== undefined) line.change = num(sparkline.totalChange);
     line.detailsId = id;
+    if (item.icon) line.icon = item.icon;
     out.push(line);
   }
   return out;
