@@ -6,12 +6,16 @@
 // price level are visible before you click.
 //
 // Deliberate behaviors:
-// - Card ORDER is frozen from the full row set (overall count desc), so cards
-//   never jump around while the user types in the search box.
+// - Card ORDER is frozen from the full row set (overall count desc), so the
+//   surviving cards never reshuffle while the user types in the search box.
 // - Card COUNTS are faceted: they reflect every active filter EXCEPT the
 //   source selection itself, so "filter to Hidden" turns the strip into
 //   "where do my hidden items live?", and switching to another source keeps
 //   an honest count on every card.
+// - Zero-count cards DROP OUT of the strip ("min 5 div" leaves only the
+//   markets that actually have 5-div items) -- except the selected card,
+//   which stays even at 0 so the FILTERED state never becomes invisible
+//   while it is still filtering the table.
 // - Card TINT is the heat swatch of the source's MEDIAN item price on the SAME
 //   log scale (same bins) as the table's Value column (data.ts
 //   medianBySource) -- one sequential context on the page, rendered as a
@@ -105,6 +109,10 @@ export function SourceCards({ rows, facetRows, active, unit, rate, heat, mode, o
         />
         {overall.map((stat) => {
           const count = facet.get(stat.source)?.count ?? 0
+          // Hidden, not dimmed: a 0-count card is noise once the user has
+          // filtered (the strip should read "where do the survivors live?").
+          // Only the selected card may render at 0 -- see the header note.
+          if (count === 0 && active !== stat.source) return null
           const median = medians.get(stat.source)
           const swatch = heat && median !== undefined ? heatSwatch(heat.bin(median), mode) : undefined
           const isActive = active === stat.source
@@ -156,16 +164,9 @@ function SourceCard({ label, count, totalLine, medianLine, swatch, selected, dim
       aria-pressed={selected}
       tabIndex={tabbable ? 0 : -1}
       data-source={label}
-      // A dim card's dashed edge must be visible ON ITS OWN TINT: the theme's
-      // border token sits at ~1:1 against mid/dark swatches (worst in dark
-      // mode), so the dash borrows the swatch's AA-picked ink instead. The
-      // SELECTED card drops its tint entirely (see the header note): primary
-      // fill below, so no inline colors here.
-      style={
-        swatch && !selected
-          ? { background: swatch.bg, color: swatch.ink, ...(dim ? { borderColor: swatch.ink } : {}) }
-          : undefined
-      }
+      // The SELECTED card drops its tint entirely (see the header note):
+      // primary fill below, so no inline colors here.
+      style={swatch && !selected ? { background: swatch.bg, color: swatch.ink } : undefined}
       className={cn(
         "flex cursor-pointer flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left",
         "transition-[transform,box-shadow] hover:-translate-y-0.5",
@@ -180,12 +181,10 @@ function SourceCard({ label, count, totalLine, medianLine, swatch, selected, dim
         // (both feed box-shadow via --tw-* vars), where an inline box-shadow
         // would override the ring.
         selected && "border-primary bg-primary text-primary-foreground shadow-[0_0_0_2.5px_var(--primary)]",
-        // A card with nothing behind it under the current filters stays put
-        // (stable strip, its tint still means its price) but says so: dashed
-        // edge + the visible 0. It still toggles -- selecting it and relaxing
-        // another filter is a legitimate path.
+        // Zero-count cards are hidden from the strip; the one exception is
+        // the SELECTED card (it must stay visible while it filters the
+        // table), and its dashed edge + visible 0 say why it is empty.
         dim && "border-dashed",
-        dim && !swatch && !selected && "border-muted-foreground text-muted-foreground",
       )}
     >
       <span className="flex max-w-full items-center gap-[0.35rem] text-xs font-medium">
