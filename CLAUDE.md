@@ -115,3 +115,22 @@ Commit before and after any edit to a `.filter` — git is the only undo. A diff
 Upstream updates (either game): commit first, drop the new FilterBlade export over the old file, then `npm run update` + `git diff` to see exactly what NeverSink changed and whether any local edit was lost.
 
 The engine's PoE1/PoE2 keyword knowledge is a **census, not a guarantee** — NeverSink adds league-mechanic keywords. An unknown keyword degrades safely (the block becomes an honest unknown branch point, listed in the UI banner), but when one shows up: add it to `CONDITIONS` in `src/engine/parser.ts`, decide knob-vs-undecidable in the evaluator (see the Tier pattern in git history), rebuild the bundle, re-measure the goldens.
+
+## PM2 Services
+
+Local convenience only — the tools still open by double-click; this changes nothing about them.
+`scripts/serve.mjs` (node stdlib, zero deps) serves `tools/` read-only on `127.0.0.1:8321`;
+`/` serves `economy-review.html`, mirroring Pages. portless alias `poe-tools` fronts it at
+`https://poe-tools.local`.
+
+| Port | Name | Type |
+|------|------|------|
+| 8321 | poe-tools | static server for `tools/` (node stdlib) |
+
+```bash
+npm run pm2:start          # pm2 start ecosystem.config.cjs && pm2 save
+npm run pm2:stop / pm2:restart
+npm run serve              # foreground, no pm2
+npm run portless:register  # one-time: portless alias poe-tools 8321
+pm2 logs poe-tools / pm2 status
+```

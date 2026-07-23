@@ -10,7 +10,12 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "update": "node scripts/update.mjs",
-    "economy": "node scripts/economy.mjs"
+    "economy": "node scripts/economy.mjs",
+    "serve": "node scripts/serve.mjs",
+    "pm2:start": "pm2 start ecosystem.config.cjs && pm2 save",
+    "pm2:stop": "pm2 stop poe-tools",
+    "pm2:restart": "pm2 restart poe-tools",
+    "portless:register": "portless alias poe-tools 8321 && portless list"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.3",
