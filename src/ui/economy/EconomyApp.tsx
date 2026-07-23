@@ -26,6 +26,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { DropZone } from "../components/DropZone"
 import { StatTile, StatTiles } from "../components/StatsBar"
 import { ThemeToggle } from "../components/ThemeToggle"
+import { cn } from "@/lib/utils"
 import { engine } from "../fc"
 import { loadFilterFile } from "../lib/filter-file"
 import type { LoadedFilter } from "../lib/filter-file"
@@ -385,10 +386,14 @@ export function EconomyApp() {
             aria-label="Search items"
           />
           <div role="group" aria-label="Verdict filter" className="flex items-center gap-0.5 rounded-md border p-0.5">
+            {/* Active pick wears the full primary fill -- the secondary gray
+                was indistinguishable from a hover, so "which verdict am I
+                filtering to?" had no answer at a glance. The unit toggle and
+                source badges use the same primary = "selected" cue. */}
             {VERDICTS.map((v) => (
               <Button
                 key={v}
-                variant={v === verdict ? "secondary" : "ghost"}
+                variant={v === verdict ? "default" : "ghost"}
                 size="xs"
                 aria-pressed={v === verdict}
                 onClick={() => setVerdict(v)}
@@ -398,7 +403,11 @@ export function EconomyApp() {
             ))}
           </div>
           <Select value={sound} onValueChange={setSound}>
-            <SelectTrigger className="w-44" aria-label="Alert sound filter">
+            {/* Same primary-tint-when-filtering cue as the source badges. */}
+            <SelectTrigger
+              className={cn("w-44", sound !== SOUND_ALL && "border-primary bg-primary/10")}
+              aria-label="Alert sound filter"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -431,7 +440,7 @@ export function EconomyApp() {
               {units.map((u) => (
                 <Button
                   key={u}
-                  variant={u === unit ? "secondary" : "ghost"}
+                  variant={u === unit ? "default" : "ghost"}
                   size="xs"
                   aria-pressed={u === unit}
                   title={`Show every value in ${u}`}
