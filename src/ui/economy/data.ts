@@ -7,7 +7,7 @@
 // the boundary, never trusted because they are usually generated correctly.
 import type { EconomyEntry, EconomyLine, EconomySnapshot } from "../../engine/economy"
 import type { Game } from "../../engine/game"
-import type { Outcome } from "../../engine/types"
+import type { Outcome, Style } from "../../engine/types"
 import { engine } from "../fc"
 
 /** One table row: the evaluable entry plus its computed outcome. */
@@ -88,6 +88,25 @@ export function rescaleThreshold(text: string, fromRate: number, toRate: number)
   const decimals = Math.max(0, 5 - Math.floor(Math.log10(Math.abs(scaled))))
   const fixed = scaled.toFixed(Math.min(100, decimals))
   return fixed.includes(".") ? fixed.replace(/0+$/, "").replace(/\.$/, "") : fixed
+}
+
+/** The min-value input's default: "1 divine" written in `unit` -- "" when the
+ * snapshot cannot price a divine in that unit (no default beats a wrong one). */
+export function oneDivineIn(snapshot: EconomySnapshot, unit: string): string {
+  const div = unitRate(snapshot, "divine")
+  const to = unitRate(snapshot, unit)
+  return div !== null && to !== null ? rescaleThreshold("1", div, to) : ""
+}
+
+/** The alert sound an outcome plays, as the sound filter's option key -- the
+ * custom file name ("3uniques.mp3") or "#id" for a built-in PlayAlertSound,
+ * null when it plays none. Custom wins when a block carries both, matching
+ * the chip annotations (OutcomeExtras). Structurally typed so tests feed it
+ * minimal fixtures. */
+export function soundKey(outcome: { style: Pick<Style, "sound" | "builtinSound"> }): string | null {
+  if (outcome.style.sound) return outcome.style.sound.file
+  if (outcome.style.builtinSound) return `#${outcome.style.builtinSound.id}`
+  return null
 }
 
 /** Compact, filter-relevant facts for the Facts column ("6L", "T16", "ilvl 86"). */

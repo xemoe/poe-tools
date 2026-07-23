@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { EconomySnapshot } from '../../src/engine/economy';
 import {
-  countBySource, displayUnits, fmtChange, fmtValue, medianBySource, rescaleThreshold, unitRate,
+  countBySource, displayUnits, fmtChange, fmtValue, medianBySource, oneDivineIn, rescaleThreshold,
+  soundKey, unitRate,
 } from '../../src/ui/economy/data';
 
 describe('fmtValue', () => {
@@ -95,6 +96,42 @@ describe('rescaleThreshold (min-value follows the unit toggle)', () => {
   it('stays plain decimal notation -- never scientific, no trailing zeros', () => {
     expect(rescaleThreshold('5000', 1, 426.4)).toBe('2132000');
     expect(rescaleThreshold('0.001', 1, 0.001617)).toBe('0.000001617');
+  });
+});
+
+describe('oneDivineIn (the min-value input\'s default)', () => {
+  it('is "1" when the display unit IS divine (poe2 primary, poe1 toggled)', () => {
+    expect(oneDivineIn(snap('divine', { chaos: 618.4 }), 'divine')).toBe('1');
+    expect(oneDivineIn(snap('chaos', { divine: 0.001617 }), 'divine')).toBe('1');
+  });
+
+  it('converts one divine into the display unit', () => {
+    expect(oneDivineIn(snap('chaos', { divine: 0.001617 }), 'chaos')).toBe('618.429');
+    expect(oneDivineIn(snap('divine', { chaos: 618.4 }), 'chaos')).toBe('618.4');
+  });
+
+  it('is "" when the snapshot cannot price a divine -- no default beats a wrong one', () => {
+    expect(oneDivineIn(snap('chaos', {}), 'chaos')).toBe('');
+    expect(oneDivineIn(snap('chaos', { divine: 0 }), 'chaos')).toBe('');
+    expect(oneDivineIn(snap('chaos', { divine: 0.001617 }), 'mirror')).toBe('');
+  });
+});
+
+describe('soundKey (the alert-sound filter\'s option key)', () => {
+  const custom = { file: '3uniques.mp3', volume: 300, optional: false };
+  const builtin = { id: '6', volume: 300, positional: false };
+
+  it('is the file name for a custom sound, "#id" for a built-in one', () => {
+    expect(soundKey({ style: { sound: custom, builtinSound: null } })).toBe('3uniques.mp3');
+    expect(soundKey({ style: { sound: null, builtinSound: builtin } })).toBe('#6');
+  });
+
+  it('is null when the outcome plays nothing', () => {
+    expect(soundKey({ style: { sound: null, builtinSound: null } })).toBeNull();
+  });
+
+  it('prefers the custom sound when a block carries both, matching the chips', () => {
+    expect(soundKey({ style: { sound: custom, builtinSound: builtin } })).toBe('3uniques.mp3');
   });
 });
 

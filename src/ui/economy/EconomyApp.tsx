@@ -32,7 +32,8 @@ import type { LoadedFilter } from "../lib/filter-file"
 import { loadSnapshotFile } from "../lib/snapshot-file"
 import { buildColumns } from "./columns"
 import {
-  countVerdicts, displayUnits, fmtValue, readSnapshot, rescaleThreshold, unitRate, unitShort,
+  countVerdicts, displayUnits, fmtValue, oneDivineIn, readSnapshot, rescaleThreshold, soundKey,
+  unitRate, unitShort,
 } from "./data"
 import type { EconomyRow } from "./data"
 import { buildHeatScale, heatGradient } from "./heat"
@@ -46,6 +47,20 @@ import { useThemeMode } from "./useThemeMode"
 import type { ThemeMode } from "./useThemeMode"
 
 type Verdict = "all" | "show" | "hide" | "uncertain"
+
+// The verdict filter's segmented control: one button per verdict, always
+// visible -- a dropdown hid the page's most-used filter behind a click.
+const VERDICT_LABELS: Record<Verdict, string> = {
+  all: "All", show: "Shown", hide: "Hidden", uncertain: "Uncertain",
+}
+const VERDICTS = Object.keys(VERDICT_LABELS) as Verdict[]
+
+// The sound filter's fixed choices; specific sounds found in the loaded
+// filter list after these. Sound keys never collide with them ("all" is not a
+// referenced .mp3 name or a "#id").
+const SOUND_ALL = "all"
+const SOUND_ANY = "any"
+const SOUND_NONE = "none"
 
 /** One user-provided snapshot, remembered per game so a PoE1 upload survives
  * switching to a PoE2 filter and back. */
@@ -70,6 +85,8 @@ export function EconomyApp() {
   const [fatalError, setFatalError] = useState<string | null>(null)
   const [query, setQuery] = useState("")
   const [verdict, setVerdict] = useState<Verdict>("all")
+  // Alert-sound filter: SOUND_ALL/ANY/NONE or one specific soundKey.
+  const [sound, setSound] = useState(SOUND_ALL)
   // Source (poe.ninja bucket) filter: SINGLE-select -- clicking a card focuses
   // that source alone, clicking it again clears back to all. One-at-a-time is
   // the deliberate model (a click always answers "what is THIS market?");
@@ -138,7 +155,7 @@ export function EconomyApp() {
         unitChoice !== null && displayUnits(snap).includes(unitChoice) ? unitChoice : snap.primary
       if (nextUnit !== unit) {
         setUnitChoice(null)
-        setMinValue("")
+        setMinValue(oneDivineIn(snap, snap.primary))
       }
       setSnapshotNote(null)
     } else if (game !== null) {
@@ -167,20 +184,35 @@ export function EconomyApp() {
     if (lastUpload === shownGame) setLastUpload(null)
   }
 
+  /** Fresh-review filter defaults for a game's snapshot: min-value starts at
+   * 1 divine in that snapshot's primary unit (the page's default threshold),
+   * or empty when no snapshot/divine rate exists. */
+  function resetMinValue(g: Game | null) {
+    const snap = g ? (uploads[g]?.snapshot ?? bundled[g]) : null
+    setMinValue(snap ? oneDivineIn(snap, snap.primary) : "")
+  }
+
+  function overrideGame(g: Game) {
+    setGameOverride(g)
+    resetMinValue(g)
+  }
+
   async function handleFile(file: File) {
     const loaded = await loadFilterFile(file)
     setFilter(loaded)
     setGameOverride(null)
     setRows(null)
     setFatalError(null)
-    // A new filter starts a fresh review: every filter control resets. Stale
-    // state from the previous filter -- source names are per-game buckets, the
-    // search and min-value are per-game names/units -- could silently blank
-    // the new table with only a forgotten input as the clue.
+    // A new filter starts a fresh review: every filter control resets (the
+    // min-value to its 1-divine default). Stale state from the previous
+    // filter -- source names are per-game buckets, the search and min-value
+    // are per-game names/units -- could silently blank the new table with
+    // only a forgotten input as the clue.
     setQuery("")
     setVerdict("all")
+    setSound(SOUND_ALL)
     setSource(null)
-    setMinValue("")
+    resetMinValue(loaded.game)
     setUnitChoice(null)
     // Uploaded snapshots deliberately SURVIVE a filter change (upload once,
     // review many filters) -- but the note about the previous pairing doesn't.
@@ -247,18 +279,39 @@ export function EconomyApp() {
     const minPrimary = (min / rate) * (1 - 1e-6)
     return rows.filter((r) => {
       if (verdict !== "all" && r.outcome.visibility !== verdict) return false
+      if (sound !== SOUND_ALL) {
+        const k = soundKey(r.outcome)
+        const pass = sound === SOUND_ANY ? k !== null : sound === SOUND_NONE ? k === null : k === sound
+        if (!pass) return false
+      }
       if (hasMin && r.line.value < minPrimary) return false
       if (q && !r.line.name.toLowerCase().includes(q) && !r.line.baseType.toLowerCase().includes(q)) return false
       return true
     })
-  }, [rows, query, verdict, minValue, rate])
+  }, [rows, query, verdict, sound, minValue, rate])
 
   const filtered = useMemo(
     () => (source === null ? preSource : preSource.filter((r) => r.line.ninjaType === source)),
     [preSource, source],
   )
 
-  const filtersActive = query !== "" || verdict !== "all" || source !== null || minValue !== ""
+  // Every distinct alert sound the loaded filter actually plays across the
+  // priced economy -- the sound filter's specific options.
+  const sounds = useMemo(() => {
+    if (!rows) return []
+    const keys = new Set<string>()
+    for (const r of rows) {
+      const k = soundKey(r.outcome)
+      if (k !== null) keys.add(k)
+    }
+    return [...keys].sort()
+  }, [rows])
+
+  // The min-value box starts at (and Reset returns to) 1 divine, so "active"
+  // means "differs from that default", not "non-empty".
+  const defaultMin = snapshot ? oneDivineIn(snapshot, unit) : ""
+  const filtersActive =
+    query !== "" || verdict !== "all" || sound !== SOUND_ALL || source !== null || minValue !== defaultMin
 
   function renderBody() {
     if (!filter) {
@@ -280,8 +333,8 @@ export function EconomyApp() {
             Treat it as:
           </p>
           <div className="mt-2 flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => setGameOverride("poe1")}>Path of Exile 1</Button>
-            <Button variant="outline" size="sm" onClick={() => setGameOverride("poe2")}>Path of Exile 2</Button>
+            <Button variant="outline" size="sm" onClick={() => overrideGame("poe1")}>Path of Exile 1</Button>
+            <Button variant="outline" size="sm" onClick={() => overrideGame("poe2")}>Path of Exile 2</Button>
           </div>
         </div>
       )
@@ -331,18 +384,38 @@ export function EconomyApp() {
             className="w-56"
             aria-label="Search items"
           />
-          <Select value={verdict} onValueChange={(v) => setVerdict(v as Verdict)}>
-            <SelectTrigger className="w-36" aria-label="Verdict filter">
+          <div role="group" aria-label="Verdict filter" className="flex items-center gap-0.5 rounded-md border p-0.5">
+            {VERDICTS.map((v) => (
+              <Button
+                key={v}
+                variant={v === verdict ? "secondary" : "ghost"}
+                size="xs"
+                aria-pressed={v === verdict}
+                onClick={() => setVerdict(v)}
+              >
+                {VERDICT_LABELS[v]}
+              </Button>
+            ))}
+          </div>
+          <Select value={sound} onValueChange={setSound}>
+            <SelectTrigger className="w-44" aria-label="Alert sound filter">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All verdicts</SelectItem>
-              <SelectItem value="show">Shown</SelectItem>
-              <SelectItem value="hide">Hidden</SelectItem>
-              <SelectItem value="uncertain">Uncertain</SelectItem>
+              <SelectItem value={SOUND_ALL}>All sounds</SelectItem>
+              <SelectItem value={SOUND_ANY}>Any alert sound</SelectItem>
+              <SelectItem value={SOUND_NONE}>No alert sound</SelectItem>
+              {sounds.map((k) => (
+                <SelectItem key={k} value={k}>
+                  ♪ {k}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
           <Input
+            type="number"
+            min={0}
+            step="any"
             value={minValue}
             onChange={(e) => setMinValue(e.target.value)}
             placeholder={`Min value (${unitShort(unit)})`}
@@ -376,8 +449,9 @@ export function EconomyApp() {
               onClick={() => {
                 setQuery("")
                 setVerdict("all")
+                setSound(SOUND_ALL)
                 setSource(null)
-                setMinValue("")
+                setMinValue(defaultMin)
               }}
             >
               Reset
