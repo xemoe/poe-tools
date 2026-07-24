@@ -1,7 +1,7 @@
 // tests/cli/update.test.ts
 //
 // The three-way derivation, driven entirely by SYNTHETIC filters built IN MEMORY.
-// Nothing here reads the patch folders (poe2/0.5/, poe1/3.25/) -- these tests must
+// Nothing here reads the patch folders (poe2/0.5/, poe1/3.29/) -- these tests must
 // keep passing when the user re-downloads a filter, and they must fail for a reason
 // that is about the LOGIC, not about whatever happens to be on disk today.
 import { describe, expect, it } from 'vitest';

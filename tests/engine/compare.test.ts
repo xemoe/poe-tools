@@ -357,8 +357,13 @@ describe('compare (PoE1 undecidable conditions)', () => {
       '\n\tContinue\nShow\n\tBaseType == "Body"\n';
     const A = parseFilter(mk('255 0 0')).blocks;
     const B = parseFilter(mk('0 0 255')).blocks;
-    const r = compare(A, B, [item('Body')], EVAL_CTX);
+    // Sockets must EXIST for the colors to be an open question -- at the
+    // default sockets 0 the group is decidably absent and both sides agree.
+    const socketed = { ...EVAL_CTX, sockets: 6 };
+    const r = compare(A, B, [item('Body')], socketed);
     expect(r.rows[0].bucket).toBe('uncertain');
+    const rZero = compare(A, B, [item('Body')], EVAL_CTX);
+    expect(rZero.rows[0].bucket).toBe('bothShowSame');
   });
 });
 

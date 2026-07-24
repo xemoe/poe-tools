@@ -1,5 +1,5 @@
-// Golden tests against the REAL PoE1 filter on disk (poe1/3.25/POE1_3_25.filter,
-// stock NeverSink 5-UBER-STRICT v8.19.3). Every number here was MEASURED by
+// Golden tests against the REAL PoE1 filter on disk (poe1/3.29/POE1_3_29.filter,
+// stock NeverSink 5-UBER-STRICT v8.20.0). Every number here was MEASURED by
 // running the engine over that exact file -- the same discipline as the PoE2
 // goldens. They change only when that file deliberately changes (a NeverSink
 // release, or the user's first FilterBlade export replacing the stock copy) --
@@ -17,22 +17,24 @@ describe('PoE1 golden (against the real stock filter)', () => {
   it('block counts match the verified filter', () => {
     const { blocks } = parseFilter(poe1FilterText());
     const active = blocks.filter((b) => b.enabled);
-    expect(blocks.length).toBe(880);
-    expect(active.length).toBe(566);
-    expect(active.filter((b) => b.kind === 'Show').length).toBe(450);
-    expect(active.filter((b) => b.kind === 'Hide').length).toBe(116);
+    expect(blocks.length).toBe(892);
+    expect(active.length).toBe(593);
+    expect(active.filter((b) => b.kind === 'Show').length).toBe(481);
+    expect(active.filter((b) => b.kind === 'Hide').length).toBe(112);
   });
 
   it('EVERY line is understood -- the PoE1 keyword census is complete for this file', () => {
     const r = parseFilter(poe1FilterText());
     expect(r.unparsed.map((u) => u.line)).toEqual([]);
-    expect(r.ambiguousDisabled.length).toBe(10);
+    expect(r.ambiguousDisabled.length).toBe(11);
   });
 
   it('no enabled block is unevaluatable -- undecidable keywords are flagged NODES, not opaque blocks', () => {
     const { blocks } = parseFilter(poe1FilterText());
     expect(blocks.filter((b) => b.enabled && b.unevaluatable).length).toBe(0);
-    // The undecidable-by-design census of this file, by keyword.
+    // The undecidable-by-design census of this file, by keyword. 8.20.0 enabled
+    // the rgbsmall SocketGroup "RGB" blocks that 8.19.3 shipped disabled --
+    // that is why SocketGroup grew from 1 to 3.
     const flagged: Record<string, number> = {};
     for (const b of blocks.filter((x) => x.enabled)) {
       for (const c of b.conditions.filter((x) => x.unevaluatable)) {
@@ -40,43 +42,40 @@ describe('PoE1 golden (against the real stock filter)', () => {
       }
     }
     expect(flagged).toEqual({
-      HasInfluence: 8,
-      SocketGroup: 1,
-      Sockets: 6, // the letter forms ("3WWW", "AA", ...); the numeric ones are unflagged
-      EnchantmentPassiveNode: 19,
+      HasInfluence: 7,
+      SocketGroup: 3,
+      Sockets: 3, // the letter forms ("3WWW", "AA", ...); the numeric ones are unflagged
+      EnchantmentPassiveNode: 37,
     });
   });
 
-  it('29 Continue statements and 369 PlayAlertSound lines in enabled blocks -- and no CustomAlertSound', () => {
+  it('29 Continue statements and 399 PlayAlertSound lines in enabled blocks -- and no CustomAlertSound', () => {
     const { blocks } = parseFilter(poe1FilterText());
     const active = blocks.filter((b) => b.enabled);
     const count = (kw: string): number =>
       active.reduce((acc, b) => acc + b.actions.filter((a) => a.keyword === kw).length, 0);
     expect(count('Continue')).toBe(29);
-    expect(count('PlayAlertSound')).toBe(369);
+    expect(count('PlayAlertSound')).toBe(399);
     // Stock PoE1 uses only built-in sounds. The moment this fails, the PoE1 side
-    // has custom sounds -- and poe1/3.25/ needs the mp3s + a sound manifest.
+    // has custom sounds -- and poe1/3.29/ needs the mp3s + a sound manifest.
     expect(count('CustomAlertSound')).toBe(0);
   });
 
-  it('derives 2379 items with the measured class-evidence coverage', () => {
+  it('derives 2604 items with the measured class-evidence coverage', () => {
     const { blocks } = parseFilter(poe1FilterText());
     const set = deriveItemSet([blocks]);
     expect(set.coverage).toEqual({
-      total: 2379,
-      singleCandidate: 1120,
-      multiCandidate: 591,
-      noCandidate: 668,
+      total: 2604,
+      singleCandidate: 1139,
+      multiCandidate: 795,
+      noCandidate: 670,
       patterns: 30,
       patternsUnexpanded: 0,
     });
   });
 
   // The self-compare invariant: a filter compared against itself may NEVER
-  // report a difference -- every row is agreement or honest uncertainty. This is
-  // also where the multi-candidate class-world fix earns its keep: the first
-  // ever run of this comparison crashed the engine-bug backstop on
-  // "Murderous Eye Jewel" (candidates {Abyss Jewels, Jewels}).
+  // report a difference -- every row is agreement or honest uncertainty.
   it('self-compare: zero difference buckets; bound-exceeded items are reported uncertain, never guessed', () => {
     const { blocks } = parseFilter(poe1FilterText());
     const set = deriveItemSet([blocks]);
@@ -87,16 +86,16 @@ describe('PoE1 golden (against the real stock filter)', () => {
     expect(r.buckets.bothShowDiffer.length).toBe(0);
     expect(r.buckets.bothHideSoundDiffer.length).toBe(0);
 
-    expect(r.buckets.bothShowSame.length).toBe(934);
-    expect(r.buckets.agreeVisibilityUnknown.length).toBe(709);
-    expect(r.buckets.uncertain.length).toBe(736);
-    // PoE1's stock filter is far more mod-fact-dense than PoE2's (115 distinct
-    // HasExplicitMod facts vs the PoE2 file's handful): 731 items exceed the
-    // 4096-world bound and are REPORTED as uncertain -- the honest answer, and
-    // the documented cost of never sampling silently.
-    expect(r.boundExceededItems).toBe(731);
-    expect(r.hasExplicitModFactCount).toBe(115);
-    expect(r.totals.mineShown).toBe(938);
-    expect(r.totals.total).toBe(2379);
+    // 8.20.0 enabled SocketGroup "RGB" blocks with no Class gate. Under the
+    // default sockets-0 context the evaluator decides those false (zero
+    // sockets -> no socket group of any colors), so they do NOT umbrella the
+    // whole filter into uncertainty.
+    expect(r.buckets.bothShowSame.length).toBe(1026);
+    expect(r.buckets.agreeVisibilityUnknown.length).toBe(814);
+    expect(r.buckets.uncertain.length).toBe(764);
+    expect(r.boundExceededItems).toBe(760);
+    expect(r.hasExplicitModFactCount).toBe(114);
+    expect(r.totals.mineShown).toBe(1030);
+    expect(r.totals.total).toBe(2604);
   });
 });

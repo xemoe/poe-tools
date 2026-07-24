@@ -142,6 +142,7 @@ export interface Context {
   synthesisedItem: boolean;
   replica: boolean;
   foulborn: boolean;
+  vestigial: boolean;
   zanaMemory: boolean;
   hasImplicitMod: boolean;
   hasCruciblePassiveTree: boolean;

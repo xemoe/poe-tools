@@ -7,7 +7,7 @@ The repo has two halves, and they are deliberately independent:
 | | What it is | What it needs |
 |---|---|---|
 | **`poe2/0.5/`** | The PoE2 deliverable: one `.filter` file + its alert sounds. | Nothing. Copy it into the game folder. |
-| **`poe1/3.25/`** | The PoE1 deliverable: one `.filter` file (no sounds — stock uses built-ins). | Nothing. Copy it into the game folder. |
+| **`poe1/3.29/`** | The PoE1 deliverable: one `.filter` file (no sounds — stock uses built-ins). | Nothing. Copy it into the game folder. |
 | **`tools/` + `src/`** | Read-only inspection tooling for filters, both games. | Nothing to *run*. npm only to *develop*. |
 
 Nothing in this repo ever writes to a `.filter`. FilterBlade regenerates those files wholesale and they are your live game config — a tool that wrote to one could destroy work irrecoverably. Every tool here reads and reports; deploying stays a human action.
@@ -18,9 +18,9 @@ Nothing in this repo ever writes to a `.filter`. FilterBlade regenerates those f
 
 **PoE2** — `poe2/0.5/POE2_0_0_5.filter`: NeverSink's `5-UBER STRICT` tier, customized on FilterBlade and downloaded. 5172 lines, CRLF, machine-generated.
 
-**PoE1** — `poe1/3.25/POE1_3_25.filter`: currently a byte-identical copy of stock NeverSink `5-UBER-STRICT` v8.19.3 — a starting point that has **not yet been through FilterBlade** (`?game=Poe1`). 10520 lines, CRLF.
+**PoE1** — `poe1/3.29/POE1_3_29.filter`: currently a byte-identical copy of stock NeverSink `5-UBER-STRICT` v8.20.0 — a starting point that has **not yet been through FilterBlade** (`?game=Poe1`). 10704 lines, CRLF.
 
-One folder per game patch (`poe2/0.5/`, `poe1/3.25/`, later ones alongside). Work in the newest one. Each folder also carries `neversink/` — that game's 7 stock tiers, unmodified, the reference data the update report diffs against.
+One folder per game patch (`poe2/0.5/`, `poe1/3.29/`, later ones alongside). Work in the newest one. Each folder also carries `neversink/` — that game's 7 stock tiers, unmodified, the reference data the update report diffs against.
 
 **The patch folders are staging.** The games load from `…\My Games\Path of Exile 2\` and `…\My Games\Path of Exile\` respectively. Editing the repo has zero in-game effect until you copy the file there.
 
@@ -126,8 +126,8 @@ poe2/0.5/
   ReadMe.txt               authoritative sound manifest (7 mp3s)
   *.mp3                    alert sounds
   neversink/               the 7 stock NeverSink PoE2 tiers — reference data (LF, as upstream)
-poe1/3.25/
-  POE1_3_25.filter         the PoE1 filter (stock copy, pre-FilterBlade)
+poe1/3.29/
+  POE1_3_29.filter         the PoE1 filter (stock copy, pre-FilterBlade)
   ReadMe.txt               deploy notes; no sounds needed yet
   neversink/               the 7 stock NeverSink PoE1 tiers — reference data (CRLF, as upstream)
 src/engine/                parser, item-set, evaluator, comparator, rule diff, game detection,

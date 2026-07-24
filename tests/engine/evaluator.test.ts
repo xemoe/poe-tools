@@ -476,11 +476,23 @@ describe('evaluator (PoE1 conditions)', () => {
     expect(matchCondition(cond('GemQualityType', '>=', ['Anomalous']), x, EVAL_CTX)).toBe('unknown');
   });
 
-  it('a Sockets letter-form answers unknown; a boolean with a garbage shape answers unknown -- never a confident guess', () => {
+  it('a Sockets letter-form is unknown only when sockets exist; zero sockets decides it false', () => {
     const x = item('X');
-    expect(matchCondition(cond('Sockets', '>=', ['3WWW']), x, EVAL_CTX)).toBe('unknown');
+    // EVAL_CTX has sockets 0: zero sockets of EVERY color, so a monotone-
+    // positive letter form is decidably false -- same world the numeric form
+    // already decides. With sockets present, colors are unmodeled -> unknown.
+    expect(matchCondition(cond('Sockets', '>=', ['3WWW']), x, EVAL_CTX)).toBe(false);
+    expect(matchCondition(cond('Sockets', '>=', ['3WWW']), x, { ...EVAL_CTX, sockets: 6 })).toBe('unknown');
+    // A "<" form is vacuously satisfiable at zero -- never decided false there.
+    expect(matchCondition(cond('Sockets', '<', ['5R']), x, EVAL_CTX)).toBe('unknown');
     expect(matchCondition(cond('Sockets', '>=', ['3']), x, EVAL_CTX)).toBe(false);
     expect(matchCondition(cond('Mirrored', '>=', ['6']), x, EVAL_CTX)).toBe('unknown');
     expect(matchCondition(cond('Mirrored', null, ['Perhaps']), x, EVAL_CTX)).toBe('unknown');
+  });
+
+  it('SocketGroup: decidably false at zero sockets, unknown once sockets exist', () => {
+    const x = item('X');
+    expect(matchCondition(cond('SocketGroup', null, ['RGB']), x, EVAL_CTX)).toBe(false);
+    expect(matchCondition(cond('SocketGroup', null, ['RGB']), x, { ...EVAL_CTX, sockets: 3 })).toBe('unknown');
   });
 });

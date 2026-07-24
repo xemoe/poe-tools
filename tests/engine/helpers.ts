@@ -20,7 +20,7 @@ export function realFilterText(): string {
   return readFileSync(REAL_FILTER_PATH, 'utf8');
 }
 
-export const POE1_FILTER_PATH = join(ROOT, 'poe1', '3.25', 'POE1_3_25.filter');
+export const POE1_FILTER_PATH = join(ROOT, 'poe1', '3.29', 'POE1_3_29.filter');
 
 /** READ-ONLY. The PoE1 side's current filter (stock 5-UBER-STRICT until FilterBlade'd). */
 export function poe1FilterText(): string {

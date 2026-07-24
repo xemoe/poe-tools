@@ -1,6 +1,6 @@
 <!-- tools/tests.html -- SMOKE TEST OF THE SHIPPED ARTIFACT.
      This is NOT the test suite. The suite lives in tests/ and runs under vitest
-     (`npm test`, 222 tests) against the TypeScript SOURCE.
+     (`npm test`, 283 tests) against the TypeScript SOURCE.
      Nothing but a real browser can test the BUNDLE -- and the bundle is what the user
      actually double-clicks. So this page proves the thing that ships works where it
      ships: engine.bundle.js loads as a classic script off file://, exposes the global
@@ -31,7 +31,7 @@
 <ul id="acceptance-poe2"></ul>
 
 <h2>3. The PoE1 acceptance test, on the real filter</h2>
-<div class="drop" id="drop-poe1">Drop <code>poe1/3.25/POE1_3_25.filter</code> here</div>
+<div class="drop" id="drop-poe1">Drop <code>poe1/3.29/POE1_3_29.filter</code> here</div>
 <ul id="acceptance-poe1"></ul>
 
 <script src="engine.bundle.js"></script>
@@ -169,41 +169,41 @@
       eq(FC.detectGame(text), 'poe1', 'detectGame');
     });
 
-    push('the real filter parses: 566 active blocks (450 Show / 116 Hide), EVERY line understood', function () {
+    push('the real filter parses: 593 active blocks (481 Show / 112 Hide), EVERY line understood', function () {
       var full = FC.parseFilter(text);
       parseA = full.blocks;
       parseA2 = FC.parseFilter(text).blocks;   // separate parse -- DIFFERENT objects
       if (parseA === parseA2) throw new Error('two parses must never be the same array reference');
       eq(full.unparsed.length, 0, 'unparsed lines');
       var active = parseA.filter(function (b) { return b.enabled; });
-      eq(active.length, 566, 'active blocks');
-      eq(active.filter(function (b) { return b.kind === 'Show'; }).length, 450, 'active Show');
-      eq(active.filter(function (b) { return b.kind === 'Hide'; }).length, 116, 'active Hide');
+      eq(active.length, 593, 'active blocks');
+      eq(active.filter(function (b) { return b.kind === 'Show'; }).length, 481, 'active Show');
+      eq(active.filter(function (b) { return b.kind === 'Hide'; }).length, 112, 'active Hide');
     });
 
-    push('2379 items derived; all 30 pattern sources expanded to concrete names (0 pattern-items remain)', function () {
+    push('2604 items derived; all 30 pattern sources expanded to concrete names (0 pattern-items remain)', function () {
       var set = FC.deriveItemSet([parseA, parseA2]);
       items = set.items;
-      eq(items.length, 2379, 'derived items');
+      eq(items.length, 2604, 'derived items');
       eq(set.coverage.patterns, 30, 'pattern sources');
       eq(set.coverage.patternsUnexpanded, 0, 'unexpanded patterns');
       eq(items.filter(function (i) { return i.isPattern; }).length, 0, 'pattern-items remaining');
     });
 
-    push('ACCEPTANCE: the real filter vs a SEPARATE PARSE of itself -- zero DIFFERENCES; PoE1\'s mod-fact density makes 736 rows honestly uncertain', function () {
+    push('ACCEPTANCE: the real filter vs a SEPARATE PARSE of itself -- zero DIFFERENCES; PoE1\'s mod-fact density makes 764 rows honestly uncertain', function () {
       r = FC.compare(parseA, parseA2, items, FC.DEFAULT_CONTEXT);
       eq(r.buckets.onlyTheirsShows.length, 0, 'onlyTheirsShows');
       eq(r.buckets.onlyMineShows.length, 0, 'onlyMineShows');
       eq(r.buckets.bothShowDiffer.length, 0, 'bothShowDiffer');
       eq(r.buckets.bothHideSoundDiffer.length, 0, 'bothHideSoundDiffer');
-      // 731 items exceed the 4096-world bound (115 distinct HasExplicitMod facts in
+      // 760 items exceed the 4096-world bound (114 distinct HasExplicitMod facts in
       // this filter) and are REPORTED uncertain -- never silently sampled.
-      eq(r.buckets.uncertain.length, 736, 'uncertain');
-      eq(r.boundExceededItems, 731, 'boundExceededItems');
+      eq(r.buckets.uncertain.length, 764, 'uncertain');
+      eq(r.boundExceededItems, 760, 'boundExceededItems');
     });
 
-    push('and the pinned self-comparison split: 938 shown / 1441 visibility-unknowable', function () {
-      eq(r.totals, { mineShown: 938, theirsShown: 938, visibilityUnknowable: 1441, uncertain: 736, total: 2379 }, 'totals');
+    push('and the pinned self-comparison split: 1030 shown / 1574 visibility-unknowable', function () {
+      eq(r.totals, { mineShown: 1030, theirsShown: 1030, visibilityUnknowable: 1574, uncertain: 764, total: 2604 }, 'totals');
     });
 
     push('ACCEPTANCE: the rule diff of the real filter against itself is empty', function () {

@@ -55,6 +55,7 @@
     synthesisedItem: false,
     replica: false,
     foulborn: false,
+    vestigial: false,
     zanaMemory: false,
     hasImplicitMod: false,
     hasCruciblePassiveTree: false,
@@ -88,6 +89,7 @@
         return false;
     }
   };
+  var isMonotonePositiveOp = (op) => op === null || op === "=" || op === "==" || op === ">" || op === ">=";
   var boolMatch = (actual, c) => {
     if (c.values.length === 0) return "unknown";
     if (c.op && c.op !== "=" && c.op !== "==") return "unknown";
@@ -184,7 +186,10 @@
       case "Quality":
         return cmp(ctx.quality, c.op, Number(c.values[0]));
       case "Sockets": {
-        if (c.values.some((v) => /[A-Za-z]/.test(v))) return "unknown";
+        if (c.values.some((v) => /[A-Za-z]/.test(v))) {
+          if (ctx.sockets === 0 && isMonotonePositiveOp(c.op)) return false;
+          return "unknown";
+        }
         return cmp(ctx.sockets, c.op, Number(c.values[0]));
       }
       case "StackSize":
@@ -223,6 +228,8 @@
         return boolMatch(ctx.replica, c);
       case "Foulborn":
         return boolMatch(ctx.foulborn, c);
+      case "Vestigial":
+        return boolMatch(ctx.vestigial, c);
       case "ZanaMemory":
         return boolMatch(ctx.zanaMemory, c);
       case "HasImplicitMod":
@@ -252,7 +259,10 @@
       case "GemQualityType":
         if (c.values.length === 0 || c.op && c.op !== "=" && c.op !== "==") return "unknown";
         return c.values.includes(ctx.gemQualityType);
-      // HasInfluence, SocketGroup, EnchantmentPassiveNode, HasEnchantment and
+      case "SocketGroup":
+        if (ctx.sockets === 0 && isMonotonePositiveOp(c.op)) return false;
+        return "unknown";
+      // HasInfluence, EnchantmentPassiveNode, HasEnchantment and
       // ArchnemesisMod are recognized by the parser but depend on per-instance
       // item data this engine has no model of. They land here on purpose; the
       // parser marked those nodes `unevaluatable: true`, which is what routes
@@ -938,7 +948,7 @@
     "BaseArmour",
     "BaseEvasion",
     "BaseEnergyShield",
-    // PoE1 (census of all 7 stock NeverSink 8.19.3 tiers, plus the stable
+    // PoE1 (census of all 7 stock NeverSink 8.20.0 tiers, plus the stable
     // documented keywords absent from that export). NeverSink keeps adding
     // league-mechanic keywords -- a straggler is not a crash, it degrades to
     // the unrecognized-keyword path below.
@@ -973,6 +983,7 @@
     "SynthesisedItem",
     "TransfiguredGem",
     "UberBlightedMap",
+    "Vestigial",
     "ZanaMemory"
   ]);
   var UNDECIDABLE_CONDITIONS = /* @__PURE__ */ new Set([

@@ -85,7 +85,7 @@ export const DEFAULT_CONTEXT: Context = {
   mapTier: 0, linkedSockets: 0, corruptedMods: 0, enchantmentPassiveNum: 0, memoryStrands: 0,
   hasSearingExarchImplicit: 0, hasEaterOfWorldsImplicit: 0,
   baseDefencePercentile: 0, baseWard: 0,
-  fracturedItem: false, synthesisedItem: false, replica: false, foulborn: false,
+  fracturedItem: false, synthesisedItem: false, replica: false, foulborn: false, vestigial: false,
   zanaMemory: false, hasImplicitMod: false, hasCruciblePassiveTree: false,
   transfiguredGem: false, imbued: false, scourged: false, alternateQuality: false,
   shaperItem: false, elderItem: false,
@@ -105,6 +105,12 @@ const cmp = (a: number, op: Op, b: number): boolean => {
     default: return false;
   }
 };
+
+// Socket-shape forms (Sockets letter form, SocketGroup) under these operators
+// can only match by HAVING sockets -- so zero sockets decides them false. The
+// excluded "<"/"<=" shapes are vacuously satisfiable at zero and stay unknown.
+const isMonotonePositiveOp = (op: Op): boolean =>
+  op === null || op === '=' || op === '==' || op === '>' || op === '>=';
 
 // Compares an item-state boolean (from context) against a bare True/False
 // condition value. A condition with NO value at all is malformed input --
@@ -240,11 +246,19 @@ export function matchCondition(c: Condition, item: Item, ctx: Context): Tri {
     case 'Quality': return cmp(ctx.quality, c.op, Number(c.values[0]));
     case 'Sockets': {
       // PoE1 letter forms ("3WWW", "AA") depend on the item's actual rolled
-      // sockets -- no model exists, so the answer is honestly 'unknown'. The
-      // parser already marked such a node `unevaluatable: true` (which is what
-      // keeps compare.ts's assertPinned from treating this as an engine bug);
-      // this check is the evaluator's own belt to that suspender.
-      if (c.values.some((v) => /[A-Za-z]/.test(v))) return 'unknown';
+      // sockets -- no color model exists. But zero sockets is zero sockets of
+      // EVERY color (the CorruptedMods implication pattern): under a
+      // sockets-0 context a monotone-positive letter form ("RGB", ">= AAA")
+      // cannot match -- the numeric case below already decides that same
+      // world for "Sockets >= 3". A socketed context, or a "<"/"<=" form
+      // (vacuously satisfiable at zero), stays honestly 'unknown'. The
+      // parser still marks letter-form nodes `unevaluatable: true` (which is
+      // what keeps compare.ts's assertPinned from treating residual
+      // uncertainty as an engine bug).
+      if (c.values.some((v) => /[A-Za-z]/.test(v))) {
+        if (ctx.sockets === 0 && isMonotonePositiveOp(c.op)) return false;
+        return 'unknown';
+      }
       return cmp(ctx.sockets, c.op, Number(c.values[0]));
     }
     case 'StackSize': return cmp(ctx.stackSize, c.op, Number(c.values[0]));
@@ -279,6 +293,7 @@ export function matchCondition(c: Condition, item: Item, ctx: Context): Tri {
     case 'SynthesisedItem': return boolMatch(ctx.synthesisedItem, c);
     case 'Replica': return boolMatch(ctx.replica, c);
     case 'Foulborn': return boolMatch(ctx.foulborn, c);
+    case 'Vestigial': return boolMatch(ctx.vestigial, c);
     case 'ZanaMemory': return boolMatch(ctx.zanaMemory, c);
     case 'HasImplicitMod': return boolMatch(ctx.hasImplicitMod, c);
     case 'HasCruciblePassiveTree': return boolMatch(ctx.hasCruciblePassiveTree, c);
@@ -298,7 +313,18 @@ export function matchCondition(c: Condition, item: Item, ctx: Context): Tri {
       if (c.values.length === 0 || (c.op && c.op !== '=' && c.op !== '==')) return 'unknown';
       return c.values.includes(ctx.gemQualityType);
 
-    // HasInfluence, SocketGroup, EnchantmentPassiveNode, HasEnchantment and
+    case 'SocketGroup':
+      // Socket COLORS are per-instance data with no model here -- but the
+      // zero-sockets implication above applies identically: no sockets means
+      // no socket group of any colors, so under a sockets-0 context a
+      // monotone-positive form ("RGB", "A") is decidably false. NeverSink
+      // 8.20.0 enabled SocketGroup "RGB" blocks with no Class gate; without
+      // this implication every currency/card line in the economy view turned
+      // 'uncertain' instead of keeping its decided verdict.
+      if (ctx.sockets === 0 && isMonotonePositiveOp(c.op)) return false;
+      return 'unknown';
+
+    // HasInfluence, EnchantmentPassiveNode, HasEnchantment and
     // ArchnemesisMod are recognized by the parser but depend on per-instance
     // item data this engine has no model of. They land here on purpose; the
     // parser marked those nodes `unevaluatable: true`, which is what routes

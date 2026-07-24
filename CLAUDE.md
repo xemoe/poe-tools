@@ -9,8 +9,8 @@ repo ever writes to a `.filter`.
 
 | | PoE2 | PoE1 |
 |---|---|---|
-| Current filter | `poe2/0.5/POE2_0_0_5.filter` (5172 lines) | `poe1/3.25/POE1_3_25.filter` (10520 lines) |
-| Status | Customized FilterBlade export | **Pristine stock** NeverSink 5-UBER-STRICT v8.19.3 — never FilterBlade'd |
+| Current filter | `poe2/0.5/POE2_0_0_5.filter` (5172 lines) | `poe1/3.29/POE1_3_29.filter` (10704 lines) |
+| Status | Customized FilterBlade export | **Pristine stock** NeverSink 5-UBER-STRICT v8.20.0 — never FilterBlade'd |
 | Sounds | 7 referenced mp3s in `poe2/0.5/` | **None** — stock uses built-in `PlayAlertSound` only |
 | Deploys to | `C:\Users\User\Documents\My Games\Path of Exile 2\` | `C:\Users\User\Documents\My Games\Path of Exile\` |
 | FilterBlade | `FilterBlade.xyz?game=Poe2` | `FilterBlade.xyz?game=Poe1` |
@@ -19,7 +19,7 @@ repo ever writes to a `.filter`.
 
 Both are CRLF, no BOM. Each `<game>/<patch>/` folder also holds `neversink/` — the 7 stock
 NeverSink tiers for that game, unmodified, read-only reference data for `npm run update`.
-One folder per game patch (`poe2/0.5/`, `poe1/3.25`, later ones alongside). Work in the
+One folder per game patch (`poe2/0.5/`, `poe1/3.29`, later ones alongside). Work in the
 newest; never edit an older one. The patch folders are **staging** — editing them has
 **zero** in-game effect until copied to the game folder above.
 
@@ -40,7 +40,7 @@ newest; never edit an older one. The patch folders are **staging** — editing t
 | `src/ui/economy/*.tsx` | The economy-review page. Reuses the compare page's components (DropZone, OutcomeChip, ThemeToggle) + `react-data-table-component` themed via CSS-variable references (both themes from one theme object). |
 | `src/cli/update.ts` | The three-way FilterBlade update report (per-game via `GAME_CONFIGS` + `--game`/auto-detect). |
 | `src/cli/economy.ts` | The poe.ninja snapshot fetcher (per-game bucket lists + curated class hints in `GAME_APIS`; pure normalize/dedupe/render functions, `scripts/economy.mjs` owns process/network/writes). poe.ninja sends NO CORS headers — that is WHY this is a CLI and the browser loads committed snapshots. |
-| `tests/**/*.test.ts` | The suite: 222 tests (vitest). Goldens read BOTH real filters from disk. Economy tests use in-memory fixtures — never the committed data files (those regenerate). |
+| `tests/**/*.test.ts` | The suite: 283 tests (vitest). Goldens read BOTH real filters from disk. Economy tests use in-memory fixtures — never the committed data files (those regenerate). |
 | `.github/workflows/pages.yml` | Deploys `tools/` to GitHub Pages (`https://xemoe.github.io/poe-tools/`; tools/ is the site root, economy-review doubles as `index.html`) on pushes to main that touch `tools/`. **No build** — the committed artifacts ARE the site; the workflow's `verify:bundle` step only guards against deploying a stale one. |
 
 ## Deploy (either game)
@@ -61,8 +61,8 @@ The user customizes on FilterBlade (per-game URLs above) and **re-downloads**. A
 - Prefer telling the user *what to change on FilterBlade* over silently patching the file, unless they ask for a local edit.
 - Neither file has a "do not edit" banner. Do not fabricate or quote one.
 - Preserve the `$type->` / `$tier->` / `!style` tags on any block you touch — FilterBlade's identity keys. The game ignores them; stripping them destroys round-tripping, diffing, and the update report.
-- `# VERSION:` in each file's header is NeverSink's filter version (`0.10.3.x` PoE2, `8.19.3` PoE1), **not** the game patch. It has nothing to do with the folder names `0.5`/`3.25`. Never hand-edit it to reconcile them.
-- **`poe1/3.25/POE1_3_25.filter` is currently byte-identical to its stock tier.** The update report derives zero customizations from it — expected, not a bug. That ends the first time the user runs it through FilterBlade.
+- `# VERSION:` in each file's header is NeverSink's filter version (`0.10.3.x` PoE2, `8.20.0` PoE1), **not** the game patch. It has nothing to do with the folder names `0.5`/`3.29`. Never hand-edit it to reconcile them.
+- **`poe1/3.29/POE1_3_29.filter` is currently byte-identical to its stock tier.** The update report derives zero customizations from it — expected, not a bug. That ends the first time the user runs it through FilterBlade.
 
 ## Editing rules
 
@@ -82,11 +82,11 @@ Commit before and after any edit to a `.filter` — git is the only undo. A diff
 - PoE2: `3uniques.mp3` (64 refs) is the general **"valuable"** alert, not a uniques-only sound.
 - An mp3's presence in a folder is never evidence the filter uses it. Grep before assuming.
 - `sound3/4/5/7/8.mp3` in `poe2/0.5/` are unreferenced *here* but **`oMySelf.filter` in the PoE2 game folder uses several**. Do not delete mp3s.
-- PoE1 currently has **zero** `CustomAlertSound` lines (pinned by a golden test). If a customization ever adds one, add the mp3 to `poe1/3.25/` and its ReadMe — see `docs/local-customizations-poe1.md`.
+- PoE1 currently has **zero** `CustomAlertSound` lines (pinned by a golden test). If a customization ever adds one, add the mp3 to `poe1/3.29/` and its ReadMe — see `docs/local-customizations-poe1.md`.
 
 ## Keep each patch folder a self-contained bundle
 
-`poe2/0.5/` has all 7 referenced mp3s; `poe1/3.25/` needs no files at all. Both deploy cleanly to a fresh machine, and must stay that way. **A `CustomAlertSound` whose file is absent is silent, not an error** — neither client warns. After adding or renaming any sound reference, re-run the check in Tooling below. Never resolve a missing-file mismatch by deleting the reference; add the file.
+`poe2/0.5/` has all 7 referenced mp3s; `poe1/3.29/` needs no files at all. Both deploy cleanly to a fresh machine, and must stay that way. **A `CustomAlertSound` whose file is absent is silent, not an error** — neither client warns. After adding or renaming any sound reference, re-run the check in Tooling below. Never resolve a missing-file mismatch by deleting the reference; add the file.
 
 ## Tooling
 
@@ -106,7 +106,7 @@ Commit before and after any edit to a `.filter` — git is the only undo. A diff
 | Every sound resolves | `grep -o '^CustomAlertSound "[^"]*"'` → confirm each file exists in the deploy folder |
 | Line endings intact | `git ls-files --eol -- '*.filter'` → the two current filters must read `i/crlf w/crlf attr/-text` |
 | Engine types | `npm run typecheck` (`tsc --noEmit`, strict) |
-| Engine tests | `npm test` — 222 vitest tests. Goldens read both real filters straight from disk; no drag-and-drop, no human |
+| Engine tests | `npm test` — 283 vitest tests. Goldens read both real filters straight from disk; no drag-and-drop, no human |
 | Shipped artifacts are fresh | `npm run verify:bundle` — rebuilds all four committed built `tools/` artifacts (engine/app/economy bundles + CSS) and fails if any is stale. Does NOT cover the `economy.<game>.js` data snapshots |
 | The bundle works where it ships | Open `tools/tests.html`, drop each game's real filter on its section. Only a browser can test the artifact |
 | Update survival report | `npm run update -- <new-export.filter> [--game poe1\|poe2]` — game auto-detected from the export's header |

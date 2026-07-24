@@ -12,7 +12,7 @@ const CONDITIONS = new Set([
   'IsVaalUnique', 'ItemLevel', 'Mirrored', 'Quality', 'Rarity', 'Sockets', 'StackSize',
   'TwiceCorrupted', 'UnidentifiedItemTier', 'WaystoneTier', 'Width',
   'BaseArmour', 'BaseEvasion', 'BaseEnergyShield',
-  // PoE1 (census of all 7 stock NeverSink 8.19.3 tiers, plus the stable
+  // PoE1 (census of all 7 stock NeverSink 8.20.0 tiers, plus the stable
   // documented keywords absent from that export). NeverSink keeps adding
   // league-mechanic keywords -- a straggler is not a crash, it degrades to
   // the unrecognized-keyword path below.
@@ -21,7 +21,7 @@ const CONDITIONS = new Set([
   'Foulborn', 'FracturedItem', 'GemQualityType', 'HasCruciblePassiveTree', 'HasEaterOfWorldsImplicit',
   'HasEnchantment', 'HasImplicitMod', 'HasInfluence', 'HasSearingExarchImplicit', 'Imbued',
   'LinkedSockets', 'MapTier', 'MemoryStrands', 'Replica', 'Scourged', 'ShapedMap', 'ShaperItem',
-  'SocketGroup', 'SynthesisedItem', 'TransfiguredGem', 'UberBlightedMap', 'ZanaMemory',
+  'SocketGroup', 'SynthesisedItem', 'TransfiguredGem', 'UberBlightedMap', 'Vestigial', 'ZanaMemory',
 ]);
 
 // Recognized keywords whose truth depends on per-instance item data this engine
