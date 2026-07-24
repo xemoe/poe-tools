@@ -124,11 +124,37 @@ export const DEBOUNCE_MS = 400
 // time instead of a fixed count.
 export const COMPARE_CHUNK_ITEMS = 150
 
-export type ViewId = "diff" | "side" | "strict" | "rules"
+export type ViewId = "diff" | "side" | "all" | "strict" | "rules"
 
 export const VIEW_TABS: { id: ViewId; label: string }[] = [
   { id: "diff", label: "Differences" },
   { id: "side", label: "Side by side" },
+  { id: "all", label: "All items" },
   { id: "strict", label: "Strictness" },
   { id: "rules", label: "Rule diff" },
 ]
+
+/** The views that render ITEM tables, and so wear the filter bar + category
+ * cards. Strictness reports totals over the whole comparison and Rule diff is
+ * about blocks, not items -- filtering either would answer a question nobody
+ * asked. */
+export const FILTERABLE_VIEWS: ViewId[] = ["diff", "side", "all"]
+
+// Rows per page in the All-items view. The real filters derive ~2.6k items and
+// every row draws two styled chips, so rendering the lot janks the tab switch
+// for a second or more. Known ceiling: fixed size, no virtualisation -- swap in
+// a windowed list if the item set ever grows an order of magnitude.
+export const ALL_ITEMS_PAGE_SIZE = 100
+
+/** Plain-words name for each comparison bucket, for the All-items Result
+ * column. Same wording as the Strictness view's bucket table. */
+export const BUCKET_LABELS: Record<string, string> = {
+  onlyTheirsShows: "Only theirs shows",
+  onlyMineShows: "Only yours shows",
+  bothShowDiffer: "Both show, styled differently",
+  bothHideSoundDiffer: "Both hide, drop sound differs",
+  bothShowSame: "Both show, same styling",
+  bothHide: "Both hide",
+  agreeVisibilityUnknown: "Same, visibility unknowable",
+  uncertain: "Uncertain",
+}

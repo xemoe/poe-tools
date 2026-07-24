@@ -30,6 +30,18 @@ export function conditionLabel(c: Directive | null | undefined): string {
   return raw ? `an unreadable line — ${raw}` : "an unreadable line"
 }
 
+/** The alert sound an outcome plays, as a sound filter's option key -- the
+ * custom file name ("3uniques.mp3") or "#id" for a built-in PlayAlertSound,
+ * null when it plays none. Custom wins when a block carries both, matching the
+ * chip annotations (OutcomeExtras). Structurally typed so tests feed it minimal
+ * fixtures. Lives here rather than on either page: BOTH the economy review's
+ * sound filter and the compare page's two per-side sound filters key on it. */
+export function soundKey(outcome: { style: Pick<Style, "sound" | "builtinSound"> }): string | null {
+  if (outcome.style.sound) return outcome.style.sound.file
+  if (outcome.style.builtinSound) return `#${outcome.style.builtinSound.id}`
+  return null
+}
+
 export function styleDiffSummary(a: Style | null | undefined, b: Style | null | undefined): string[] {
   const sa: Partial<Style> = a ?? {}
   const sb: Partial<Style> = b ?? {}

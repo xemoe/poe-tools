@@ -2,7 +2,7 @@
 // one-sided buckets plus the hide/hide-but-audible bucket.
 import type { ReactNode } from "react"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import type { CompareResult, Outcome, Row } from "../../../engine/types"
+import type { Buckets, Outcome, Row } from "../../../engine/types"
 import { DecidedInfo, HiddenChip, OutcomeChip } from "../OutcomeChip"
 
 export function ItemName({ row }: { row: Row }) {
@@ -92,10 +92,12 @@ export function Subhead({ children }: { children: ReactNode }) {
   return <div className="mt-4 mb-1.5 text-sm text-muted-foreground">{children}</div>
 }
 
-export function DiffView({ result }: { result: CompareResult }) {
-  const theirs = result.buckets.onlyTheirsShows
-  const mine = result.buckets.onlyMineShows
-  const quiet = result.buckets.bothHideSoundDiffer
+// `buckets` is the FILTERED re-grouping (App.tsx's bucketize), not
+// result.buckets: the item filters narrow this view's three tables.
+export function DiffView({ buckets }: { buckets: Buckets }) {
+  const theirs = buckets.onlyTheirsShows
+  const mine = buckets.onlyMineShows
+  const quiet = buckets.bothHideSoundDiffer
   return (
     <>
       <Subhead>They show, you hide ({theirs.length})</Subhead>

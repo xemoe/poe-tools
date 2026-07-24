@@ -1,13 +1,13 @@
 // src/ui/components/views/SideView.tsx -- items both filters show, styled
 // differently, with a plain-words "differs in" column.
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import type { CompareResult } from "../../../engine/types"
+import type { Row } from "../../../engine/types"
 import { styleDiffSummary } from "../../lib/outcome"
 import { DecidedInfo, OutcomeChip } from "../OutcomeChip"
 import { ItemName } from "./DiffView"
 
-export function SideView({ result }: { result: CompareResult }) {
-  const rows = result.buckets.bothShowDiffer
+/** `rows` is the FILTERED bothShowDiffer bucket -- the item filters narrow it. */
+export function SideView({ rows }: { rows: Row[] }) {
   if (!rows.length) {
     return <p className="text-muted-foreground">No items are shown by both filters with different styling.</p>
   }

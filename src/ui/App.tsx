@@ -2,26 +2,35 @@
 // engine does all the thinking (window.FC, loaded from engine.bundle.js); this
 // component owns the two loaded files, the context knobs, the debounced
 // compare, and which of the four views is showing.
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type { CompareResult, Context, Coverage, RuleDiffResult } from "../engine/types"
 import { Badge } from "@/components/ui/badge"
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Banners } from "./components/Banners"
+import { CategoryCards } from "./components/CategoryCards"
 import { ContextBar } from "./components/ContextBar"
 import type { CtxValues } from "./components/ContextBar"
 import { DropZone } from "./components/DropZone"
+import { ItemFilterBar } from "./components/ItemFilterBar"
 import { CoverageLine, StatsBar } from "./components/StatsBar"
 import { ThemeToggle } from "./components/ThemeToggle"
+import { AllItemsView } from "./components/views/AllItemsView"
 import { DiffView } from "./components/views/DiffView"
 import { RulesView } from "./components/views/RulesView"
 import { SideView } from "./components/views/SideView"
 import { StrictView } from "./components/views/StrictView"
-import { COMPARE_CHUNK_ITEMS, CTX_FIELDS, DEBOUNCE_MS, VIEW_TABS } from "./constants"
+import {
+  COMPARE_CHUNK_ITEMS, CTX_FIELDS, DEBOUNCE_MS, FILTERABLE_VIEWS, VIEW_TABS,
+} from "./constants"
 import type { ViewId } from "./constants"
 import { engine } from "./fc"
 import { loadFilterFile } from "./lib/filter-file"
 import type { LoadedFilter } from "./lib/filter-file"
+import {
+  bucketize, hasRowFilters, matchesCategory, matchesExceptCategory, NO_ROW_FILTERS, soundOptions,
+} from "./lib/rowfilter"
+import type { RowFilters } from "./lib/rowfilter"
 
 function initialCtxValues(): CtxValues {
   const defaults = engine().DEFAULT_CONTEXT as unknown as Record<string, unknown>
@@ -59,6 +68,10 @@ export function App() {
   const [coverage, setCoverage] = useState<Coverage | null>(null)
   const [ruleDiff, setRuleDiff] = useState<RuleDiffResult | null>(null)
   const [comparing, setComparing] = useState(false)
+  // Which items the tables show. Purely a VIEW over the finished comparison --
+  // it never re-runs the compare, so typing in the search box costs one pass
+  // over ~2.6k already-computed rows.
+  const [filters, setFilters] = useState<RowFilters>(NO_ROW_FILTERS)
   const [fatalError, setFatalError] = useState<string | null>(null)
   const [status, setStatus] = useState("Waiting for both filters…")
   // Bumping this is the ONE way a comparison starts; the effect below reacts.
@@ -79,6 +92,10 @@ export function App() {
     setCoverage(null)
     setRuleDiff(null)
     setFatalError(null)
+    // A new file starts a fresh comparison: category names and sound keys are
+    // per-filter, so stale ones could silently blank every table with only a
+    // forgotten control as the clue.
+    setFilters(NO_ROW_FILTERS)
   }
 
   // A file load triggers the compare from STATE, not from the drop handler:
@@ -177,6 +194,30 @@ export function App() {
     }
   }, [compareTick])
 
+  // Two-stage filtering, the same shape the economy page uses: everything
+  // EXCEPT the category selection first, so the category cards can show
+  // FACETED counts ("where does the current slice live?") no matter which
+  // single category is focused.
+  const preCategory = useMemo(
+    () => (result ? result.rows.filter((row) => matchesExceptCategory(row, filters)) : []),
+    [result, filters],
+  )
+  const filteredRows = useMemo(
+    () => preCategory.filter((row) => matchesCategory(row, filters.category)),
+    [preCategory, filters.category],
+  )
+  // The Differences and Side-by-side views read buckets, so the filtered rows
+  // are re-grouped into the same eight the comparator produced.
+  const filteredBuckets = useMemo(() => bucketize(filteredRows), [filteredRows])
+  const sounds = useMemo(
+    () => ({
+      mine: soundOptions(result?.rows ?? [], "mine"),
+      theirs: soundOptions(result?.rows ?? [], "theirs"),
+    }),
+    [result],
+  )
+  const showFilters = result !== null && !fatalError && FILTERABLE_VIEWS.includes(view)
+
   function renderActiveView() {
     if (!a || !b) {
       return (
@@ -206,8 +247,9 @@ export function App() {
         </p>
       )
     }
-    if (view === "diff") return <DiffView result={result} />
-    if (view === "side") return <SideView result={result} />
+    if (view === "diff") return <DiffView buckets={filteredBuckets} />
+    if (view === "side") return <SideView rows={filteredBuckets.bothShowDiffer} />
+    if (view === "all") return <AllItemsView rows={filteredRows} />
     if (view === "strict") return <StrictView result={result} />
     return <RulesView ruleDiff={ruleDiff} />
   }
@@ -261,6 +303,32 @@ export function App() {
 
         <StatsBar result={result} comparing={comparing} />
         <CoverageLine coverage={coverage} />
+
+        {/* The tiles above stay on the WHOLE comparison; these controls narrow
+            only the item tables below, and the bar states its own match count
+            so the two numbers are never mistaken for each other. */}
+        {showFilters && result ? (
+          <>
+            <ItemFilterBar
+              filters={filters}
+              sounds={sounds}
+              matched={filteredRows.length}
+              total={result.rows.length}
+              active={hasRowFilters(filters)}
+              onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
+              onReset={() => setFilters(NO_ROW_FILTERS)}
+            />
+            <CategoryCards
+              rows={result.rows}
+              facetRows={preCategory}
+              active={filters.category}
+              onToggle={(category) =>
+                setFilters((prev) => ({ ...prev, category: prev.category === category ? null : category }))
+              }
+              onClear={() => setFilters((prev) => ({ ...prev, category: null }))}
+            />
+          </>
+        ) : null}
 
         <main className="mt-4">{renderActiveView()}</main>
 

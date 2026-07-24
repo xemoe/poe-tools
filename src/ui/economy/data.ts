@@ -7,7 +7,7 @@
 // the boundary, never trusted because they are usually generated correctly.
 import type { EconomyEntry, EconomyLine, EconomySnapshot } from "../../engine/economy"
 import type { Game } from "../../engine/game"
-import type { Outcome, Style } from "../../engine/types"
+import type { Outcome } from "../../engine/types"
 import { engine } from "../fc"
 
 /** One table row: the evaluable entry plus its computed outcome. */
@@ -98,16 +98,10 @@ export function oneDivineIn(snapshot: EconomySnapshot, unit: string): string {
   return div !== null && to !== null ? rescaleThreshold("1", div, to) : ""
 }
 
-/** The alert sound an outcome plays, as the sound filter's option key -- the
- * custom file name ("3uniques.mp3") or "#id" for a built-in PlayAlertSound,
- * null when it plays none. Custom wins when a block carries both, matching
- * the chip annotations (OutcomeExtras). Structurally typed so tests feed it
- * minimal fixtures. */
-export function soundKey(outcome: { style: Pick<Style, "sound" | "builtinSound"> }): string | null {
-  if (outcome.style.sound) return outcome.style.sound.file
-  if (outcome.style.builtinSound) return `#${outcome.style.builtinSound.id}`
-  return null
-}
+// soundKey moved to ../lib/outcome so the compare page's per-side sound filters
+// share ONE definition with this page's. Re-exported here because it is still
+// part of this module's public surface for the economy page and its tests.
+export { soundKey } from "../lib/outcome"
 
 /** Compact, filter-relevant facts for the Facts column ("6L", "T16", "ilvl 86"). */
 export function factsFor(line: EconomyLine): string[] {
