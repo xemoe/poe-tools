@@ -1,5 +1,5 @@
 // Golden tests against the REAL PoE1 filter on disk (poe1/3.29/POE1_3_29.filter,
-// stock NeverSink 5-UBER-STRICT v8.20.0). Every number here was MEASURED by
+// stock NeverSink 5-UBER-STRICT v8.20.0b). Every number here was MEASURED by
 // running the engine over that exact file -- the same discipline as the PoE2
 // goldens. They change only when that file deliberately changes (a NeverSink
 // release, or the user's first FilterBlade export replacing the stock copy) --
@@ -65,13 +65,16 @@ describe('PoE1 golden (against the real stock filter)', () => {
     expect(count('CustomAlertSound')).toBe(0);
   });
 
-  it('derives 2604 items with the measured class-evidence coverage', () => {
+  // 8.20.0b adds exactly one BaseType, "Allflame Ember of K'Tash", to the t2
+  // scarab block -- gated `Class == "Map Fragments" "Misc Map Items"`, so it
+  // lands in multiCandidate, and total and multiCandidate both move by 1.
+  it('derives 2605 items with the measured class-evidence coverage', () => {
     const { blocks } = parseFilter(poe1FilterText());
     const set = deriveItemSet([blocks]);
     expect(set.coverage).toEqual({
-      total: 2604,
+      total: 2605,
       singleCandidate: 1139,
-      multiCandidate: 795,
+      multiCandidate: 796,
       noCandidate: 670,
       patterns: 30,
       patternsUnexpanded: 0,
@@ -98,14 +101,19 @@ describe('PoE1 golden (against the real stock filter)', () => {
     // HasExplicitMod gates false for the plain-drop preset): world enumeration
     // collapses to the class dimension, no item exceeds the bound any more,
     // and exactly ONE row stays honestly uncertain.
-    expect(r.buckets.bothShowSame.length).toBe(1135);
-    expect(r.buckets.bothHide.length).toBe(903);
+    //
+    // 8.20.0b's divination retier promoted 51 cards out of the hidden tail into
+    // tiers UBER-STRICT draws, so 903 - 51 = 852 of these rows crossed from
+    // bothHide to bothShowSame (1135 + 51 + the new scarab base = 1187). The
+    // shape of the invariant is untouched: still zero difference buckets.
+    expect(r.buckets.bothShowSame.length).toBe(1187);
+    expect(r.buckets.bothHide.length).toBe(852);
     expect(r.buckets.agreeVisibilityUnknown.length).toBe(565);
     expect(r.buckets.uncertain.length).toBe(1);
     expect(r.boundExceededItems).toBe(0);
     expect(r.hasExplicitModFactCount).toBe(114);
-    expect(r.totals.mineShown).toBe(1135);
-    expect(r.totals.total).toBe(2604);
+    expect(r.totals.mineShown).toBe(1187);
+    expect(r.totals.total).toBe(2605);
   });
 
   // THE USER-REPORTED SCENARIO, pinned: comparing two DIFFERENT stock
@@ -121,12 +129,15 @@ describe('PoE1 golden (against the real stock filter)', () => {
     const { items } = deriveItemSet([semi, very]);
     const r = compare(semi, very, items, DEFAULT_CONTEXT);
 
-    expect(r.totals.total).toBe(2661);
+    expect(r.totals.total).toBe(2662);
     // Semi-strict (mine) shows strictly more than very-strict (theirs) -- the
-    // one-sided bucket points the one way strictness can point.
-    expect(r.buckets.onlyMineShows.length).toBe(88);
+    // one-sided bucket points the one way strictness can point. 8.20.0b retiered
+    // divination cards in BOTH tiers at once, which is why the gap between them
+    // narrowed (88 -> 86 one-sided, 177 -> 150 styled-differently) rather than
+    // widening: cards that used to sit in different tiers now agree.
+    expect(r.buckets.onlyMineShows.length).toBe(86);
     expect(r.buckets.onlyTheirsShows.length).toBe(0);
-    expect(r.buckets.bothShowDiffer.length).toBe(177);
+    expect(r.buckets.bothShowDiffer.length).toBe(150);
     expect(r.buckets.uncertain.length).toBe(598);
     expect(r.boundExceededItems).toBe(0);
   });

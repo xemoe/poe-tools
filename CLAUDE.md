@@ -10,7 +10,7 @@ repo ever writes to a `.filter`.
 | | PoE2 | PoE1 |
 |---|---|---|
 | Current filter | `poe2/0.5/POE2_0_0_5.filter` (5172 lines) | `poe1/3.29/POE1_3_29.filter` (10704 lines) |
-| Status | Customized FilterBlade export | **Pristine stock** NeverSink 5-UBER-STRICT v8.20.0 — never FilterBlade'd |
+| Status | Customized FilterBlade export | **Pristine stock** NeverSink 5-UBER-STRICT v8.20.0b — never FilterBlade'd |
 | Sounds | 7 referenced mp3s in `poe2/0.5/` | **None** — stock uses built-in `PlayAlertSound` only |
 | Deploys to | `C:\Users\User\Documents\My Games\Path of Exile 2\` | `C:\Users\User\Documents\My Games\Path of Exile\` |
 | FilterBlade | `FilterBlade.xyz?game=Poe2` | `FilterBlade.xyz?game=Poe1` |
@@ -61,7 +61,7 @@ The user customizes on FilterBlade (per-game URLs above) and **re-downloads**. A
 - Prefer telling the user *what to change on FilterBlade* over silently patching the file, unless they ask for a local edit.
 - Neither file has a "do not edit" banner. Do not fabricate or quote one.
 - Preserve the `$type->` / `$tier->` / `!style` tags on any block you touch — FilterBlade's identity keys. The game ignores them; stripping them destroys round-tripping, diffing, and the update report.
-- `# VERSION:` in each file's header is NeverSink's filter version (`0.10.3.x` PoE2, `8.20.0` PoE1), **not** the game patch. It has nothing to do with the folder names `0.5`/`3.29`. Never hand-edit it to reconcile them.
+- `# VERSION:` in each file's header is NeverSink's filter version (`0.10.3.x` PoE2, `8.20.0b` PoE1), **not** the game patch. It has nothing to do with the folder names `0.5`/`3.29`. Never hand-edit it to reconcile them.
 - **`poe1/3.29/POE1_3_29.filter` is currently byte-identical to its stock tier.** The update report derives zero customizations from it — expected, not a bug. That ends the first time the user runs it through FilterBlade.
 
 ## Editing rules

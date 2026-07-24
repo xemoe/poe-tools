@@ -18,7 +18,7 @@ Nothing in this repo ever writes to a `.filter`. FilterBlade regenerates those f
 
 **PoE2** — `poe2/0.5/POE2_0_0_5.filter`: NeverSink's `5-UBER STRICT` tier, customized on FilterBlade and downloaded. 5172 lines, CRLF, machine-generated.
 
-**PoE1** — `poe1/3.29/POE1_3_29.filter`: currently a byte-identical copy of stock NeverSink `5-UBER-STRICT` v8.20.0 — a starting point that has **not yet been through FilterBlade** (`?game=Poe1`). 10704 lines, CRLF.
+**PoE1** — `poe1/3.29/POE1_3_29.filter`: currently a byte-identical copy of stock NeverSink `5-UBER-STRICT` v8.20.0b — a starting point that has **not yet been through FilterBlade** (`?game=Poe1`). 10704 lines, CRLF.
 
 One folder per game patch (`poe2/0.5/`, `poe1/3.29/`, later ones alongside). Work in the newest one. Each folder also carries `neversink/` — that game's 7 stock tiers, unmodified, the reference data the update report diffs against.
 

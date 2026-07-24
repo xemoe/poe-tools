@@ -1,6 +1,6 @@
 # PoE1 Filter DSL — reference for `poe1/3.29/POE1_3_29.filter`
 
-Everything below was verified against the current file (stock NeverSink 5-UBER-STRICT v8.20.0 — **not yet a FilterBlade export**; the numbers change wholesale the first time it is customized and re-downloaded). Counts are of **active** (non-commented) lines unless said otherwise. Same DSL family as PoE2 (`docs/filter-dsl-poe2.md`): first-match-wins, `Continue` falls through, `$type->`/`$tier->` tags are the identity keys. This file documents where PoE1 **differs**.
+Everything below was verified against the current file (stock NeverSink 5-UBER-STRICT v8.20.0b — **not yet a FilterBlade export**; the numbers change wholesale the first time it is customized and re-downloaded). Counts are of **active** (non-commented) lines unless said otherwise. Same DSL family as PoE2 (`docs/filter-dsl-poe2.md`): first-match-wins, `Continue` falls through, `$type->`/`$tier->` tags are the identity keys. This file documents where PoE1 **differs**.
 
 ## Block anatomy
 
@@ -20,7 +20,7 @@ BlightedMap  UberBlightedMap  TransfiguredGem  HasCruciblePassiveTree
 HasImplicitMod
 ```
 
-Plus stable PoE1 keywords absent from this stock export but real: `ShaperItem ElderItem ElderMap ShapedMap Scourged GemQualityType AlternateQuality ArchnemesisMod HasEnchantment BaseDefencePercentile BaseWard HasSearingExarchImplicit HasEaterOfWorldsImplicit` (the last two were used by 8.19.3's UBER-STRICT and still appear in other 8.20.0 tiers).
+Plus stable PoE1 keywords absent from this stock export but real: `ShaperItem ElderItem ElderMap ShapedMap Scourged GemQualityType AlternateQuality ArchnemesisMod HasEnchantment BaseDefencePercentile BaseWard HasSearingExarchImplicit HasEaterOfWorldsImplicit` (the last two were used by 8.19.3's UBER-STRICT and still appear in other 8.20.0b tiers).
 
 - **`MapTier` is PoE1's `WaystoneTier`** (`MapTier >= 14` gates red maps). PoE2 keywords (`WaystoneTier`, `UnidentifiedItemTier`, …) do not exist here and would make the **PoE1 client reject the filter**.
 - **`Vestigial` is 3.29's league-mechanic boolean** (`Vestigial True`, one uniques-tierlist block). It is an evaluator knob like `Replica`/`Foulborn`, default `False`.

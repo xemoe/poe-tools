@@ -2,7 +2,7 @@ poe1/3.29 -- Path of Exile 1 filter bundle (game patch 3.29)
 
 CURRENT FILTER
   POE1_3_29.filter -- currently a byte-identical copy of the stock NeverSink
-  5-UBER-STRICT tier (v8.20.0). Not yet customized on FilterBlade. Once it is
+  5-UBER-STRICT tier (v8.20.0b). Not yet customized on FilterBlade. Once it is
   customized there (https://www.FilterBlade.xyz?game=Poe1) and re-downloaded,
   this file becomes the export, exactly like poe2/0.5/POE2_0_0_5.filter.
 
@@ -19,5 +19,5 @@ DEPLOY
   the filter. Re-select to reload after any change.
 
 REFERENCE DATA
-  neversink/ -- the 7 stock NeverSink tiers, unmodified, v8.20.0. Read-only;
+  neversink/ -- the 7 stock NeverSink tiers, unmodified, v8.20.0b. Read-only;
   used by `npm run update` as the three-way baseline.

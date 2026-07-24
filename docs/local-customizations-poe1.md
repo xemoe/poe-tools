@@ -16,7 +16,9 @@ This is the re-apply log for the PoE1 filter. Record every local hand edit here,
 
 ## Current entries
 
-_None. The file is a byte-identical copy of the stock NeverSink 5-UBER-STRICT tier (v8.20.0) — it has never been through FilterBlade._
+_None. The file is a byte-identical copy of the stock NeverSink 5-UBER-STRICT tier (v8.20.0b) — it has never been through FilterBlade._
+
+The 8.20.0 → 8.20.0b upgrade was therefore a straight re-copy of the new stock tier: nothing to re-apply, nothing lost.
 
 That fact is load-bearing for `npm run update`: current-vs-stock currently derives **zero customizations**, so the first real FilterBlade export will show every customization as NEW, none AT RISK.
 
