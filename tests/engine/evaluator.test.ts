@@ -29,9 +29,12 @@ describe('evaluator (unit)', () => {
 
   it('an undecidable condition yields uncertain, not a guess', () => {
     const { blocks } = parseFilter('Show\n\tBaseType == "X"\n\tHasExplicitMod >=7 "a" "o"\n');
-    const o = evaluate(blocks, item('X'), EVAL_CTX);
+    // explicitMods 'Unknown' is the mode where HasExplicitMod is undecided;
+    // the 'None' default decides it false (the plain-drop preset).
+    const o = evaluate(blocks, item('X'), { ...EVAL_CTX, explicitMods: 'Unknown' });
     expect(o.visibility).toBe('uncertain');
     expect(o.uncertainBecause[0].keyword).toBe('HasExplicitMod');
+    expect(evaluate(blocks, item('X'), EVAL_CTX).visibility).toBe('hide');
   });
 
   it('bare BaseType is a substring match', () => {
@@ -201,9 +204,10 @@ describe('evaluator (unit)', () => {
     expect(o.uncertainBecause[0].keyword).toBe('Corrupted');
   });
 
-  it('HasExplicitMod is still uncertain -- the genuinely undecidable set must not be weakened', () => {
+  it('HasExplicitMod is still uncertain under explicitMods "Unknown" -- and decidably false under the "None" preset', () => {
     const { blocks } = parseFilter('Show\n\tBaseType == "X"\n\tHasExplicitMod >=7 "a" "o"\n');
-    expect(evaluate(blocks, item('X'), EVAL_CTX).visibility).toBe('uncertain');
+    expect(evaluate(blocks, item('X'), { ...EVAL_CTX, explicitMods: 'Unknown' }).visibility).toBe('uncertain');
+    expect(evaluate(blocks, item('X'), EVAL_CTX).visibility).toBe('hide');
   });
 
   // --- Two-world (possible-worlds) evaluation ---
@@ -245,14 +249,14 @@ describe('evaluator (unit)', () => {
     let text = '';
     for (let i = 0; i < 35; i++) text += 'Show\n\tBaseType == "X"\n\tHasExplicitMod >=1 "a"\n\tContinue\n';
     const { blocks } = parseFilter(text);
-    const o = evaluate(blocks, item('X'), EVAL_CTX);
+    const o = evaluate(blocks, item('X'), { ...EVAL_CTX, explicitMods: 'Unknown' });
     expect(o.visibility).toBe('hide');
     expect(o.styleUncertain).toBe(true);
   });
 
   it('two-world: HasExplicitMod ambiguity that leads to a real disagreement is still uncertain, never guessed', () => {
     const { blocks } = parseFilter('Show\n\tBaseType == "X"\n\tHasExplicitMod >=1 "a"\nHide\n\tBaseType == "X"\n');
-    const o = evaluate(blocks, item('X'), EVAL_CTX);
+    const o = evaluate(blocks, item('X'), { ...EVAL_CTX, explicitMods: 'Unknown' });
     expect(o.visibility).toBe('uncertain');
     expect(o.uncertainBecause[0].keyword).toBe('HasExplicitMod');
   });

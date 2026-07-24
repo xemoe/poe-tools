@@ -125,6 +125,17 @@ export interface Context {
   baseArmour: number;
   baseEvasion: number;
   baseEnergyShield: number;
+  /**
+   * What HasExplicitMod may assume about the drop's mods. 'None' (the plain-drop
+   * preset: it carries none of the filter-named crafting mods) decides every
+   * HasExplicitMod condition false; 'Unknown' leaves them undecided, so the
+   * comparator enumerates them as per-world facts. NeverSink's crafting-mod
+   * blocks (`Rarity Rare` + HasExplicitMod, NO Class gate) are reachable for
+   * every item -- left 'Unknown' they multiply every item's worlds by 2^facts
+   * and scatter its verdicts, which is how a tier-vs-tier compare once reported
+   * 2660 of 2661 items 'uncertain' and zero decided differences.
+   */
+  explicitMods: string;
   // --- PoE1 ---
   /** 0 means "not a map" -- the same convention as waystoneTier. */
   mapTier: number;
@@ -138,6 +149,13 @@ export interface Context {
   hasEaterOfWorldsImplicit: number;
   baseDefencePercentile: number;
   baseWard: number;
+  /**
+   * The drop's influence state: 'None', one name ('Shaper'), or a slash-joined
+   * set ('Shaper/Elder') -- the shape poe.ninja variant tags already use. Same
+   * epistemic class as corrupted/fracturedItem: a preset about the drop, so a
+   * knob, not an undecidable.
+   */
+  influence: string;
   fracturedItem: boolean;
   synthesisedItem: boolean;
   replica: boolean;

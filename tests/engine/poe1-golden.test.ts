@@ -4,10 +4,12 @@
 // goldens. They change only when that file deliberately changes (a NeverSink
 // release, or the user's first FilterBlade export replacing the stock copy) --
 // and then every number must be RE-MEASURED, not patched to taste.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { compare, DEFAULT_CONTEXT, deriveItemSet, detectGame, parseFilter } from '../../src/engine/index';
-import { poe1FilterText } from './helpers';
+import { poe1FilterText, ROOT } from './helpers';
 
 describe('PoE1 golden (against the real stock filter)', () => {
   it('detects as poe1', () => {
@@ -32,9 +34,11 @@ describe('PoE1 golden (against the real stock filter)', () => {
   it('no enabled block is unevaluatable -- undecidable keywords are flagged NODES, not opaque blocks', () => {
     const { blocks } = parseFilter(poe1FilterText());
     expect(blocks.filter((b) => b.enabled && b.unevaluatable).length).toBe(0);
-    // The undecidable-by-design census of this file, by keyword. 8.20.0 enabled
+    // The flagged-node census of this file, by keyword. 8.20.0 enabled
     // the rgbsmall SocketGroup "RGB" blocks that 8.19.3 shipped disabled --
-    // that is why SocketGroup grew from 1 to 3.
+    // that is why SocketGroup grew from 1 to 3. The flag means "the evaluator
+    // may honestly answer unknown here", not "always unknown": HasInfluence
+    // and sockets-0 SocketGroup are DECIDED by their context knobs.
     const flagged: Record<string, number> = {};
     for (const b of blocks.filter((x) => x.enabled)) {
       for (const c of b.conditions.filter((x) => x.unevaluatable)) {
@@ -89,13 +93,41 @@ describe('PoE1 golden (against the real stock filter)', () => {
     // 8.20.0 enabled SocketGroup "RGB" blocks with no Class gate. Under the
     // default sockets-0 context the evaluator decides those false (zero
     // sockets -> no socket group of any colors), so they do NOT umbrella the
-    // whole filter into uncertainty.
-    expect(r.buckets.bothShowSame.length).toBe(1026);
-    expect(r.buckets.agreeVisibilityUnknown.length).toBe(814);
-    expect(r.buckets.uncertain.length).toBe(764);
-    expect(r.boundExceededItems).toBe(760);
+    // whole filter into uncertainty. The influence and explicitMods knobs
+    // complete that pattern (defaults 'None' decide HasInfluence and
+    // HasExplicitMod gates false for the plain-drop preset): world enumeration
+    // collapses to the class dimension, no item exceeds the bound any more,
+    // and exactly ONE row stays honestly uncertain.
+    expect(r.buckets.bothShowSame.length).toBe(1135);
+    expect(r.buckets.bothHide.length).toBe(903);
+    expect(r.buckets.agreeVisibilityUnknown.length).toBe(565);
+    expect(r.buckets.uncertain.length).toBe(1);
+    expect(r.boundExceededItems).toBe(0);
     expect(r.hasExplicitModFactCount).toBe(114);
-    expect(r.totals.mineShown).toBe(1030);
+    expect(r.totals.mineShown).toBe(1135);
     expect(r.totals.total).toBe(2604);
+  });
+
+  // THE USER-REPORTED SCENARIO, pinned: comparing two DIFFERENT stock
+  // strictness tiers must produce decided show/hide differences. Before the
+  // influence + explicitMods knobs, this exact pair reported 2660 of 2661
+  // items 'uncertain' and ZERO rows in any difference bucket -- the class-
+  // ungated `HasInfluence`/`HasExplicitMod` blocks umbrella'd every item.
+  it('cross-tier golden: SEMI-STRICT vs VERY-STRICT reports real decided differences, not a wall of uncertain', () => {
+    const tier = (name: string): string =>
+      readFileSync(join(ROOT, 'poe1', '3.29', 'neversink', `NeverSink's filter - ${name}.filter`), 'utf8');
+    const semi = parseFilter(tier('2-SEMI-STRICT')).blocks;
+    const very = parseFilter(tier('4-VERY-STRICT')).blocks;
+    const { items } = deriveItemSet([semi, very]);
+    const r = compare(semi, very, items, DEFAULT_CONTEXT);
+
+    expect(r.totals.total).toBe(2661);
+    // Semi-strict (mine) shows strictly more than very-strict (theirs) -- the
+    // one-sided bucket points the one way strictness can point.
+    expect(r.buckets.onlyMineShows.length).toBe(88);
+    expect(r.buckets.onlyTheirsShows.length).toBe(0);
+    expect(r.buckets.bothShowDiffer.length).toBe(177);
+    expect(r.buckets.uncertain.length).toBe(598);
+    expect(r.boundExceededItems).toBe(0);
   });
 });

@@ -41,6 +41,7 @@
     baseArmour: 0,
     baseEvasion: 0,
     baseEnergyShield: 0,
+    explicitMods: "None",
     // --- PoE1 (same "plain endgame drop" preset: not a map, no special states) ---
     mapTier: 0,
     linkedSockets: 0,
@@ -51,6 +52,7 @@
     hasEaterOfWorldsImplicit: 0,
     baseDefencePercentile: 0,
     baseWard: 0,
+    influence: "None",
     fracturedItem: false,
     synthesisedItem: false,
     replica: false,
@@ -105,6 +107,7 @@
         return !!hemFacts[key];
       }
     }
+    if (c.keyword === "HasExplicitMod" && ctx.explicitMods === "None") return false;
     if (c.keyword !== null && UNDECIDABLE.has(c.keyword)) return "unknown";
     switch (c.keyword) {
       case "BaseType": {
@@ -220,6 +223,13 @@
         return cmp(ctx.baseDefencePercentile, c.op, Number(c.values[0]));
       case "BaseWard":
         return cmp(ctx.baseWard, c.op, Number(c.values[0]));
+      case "HasInfluence": {
+        if (c.values.length === 0) return "unknown";
+        const have = String(ctx.influence).split("/");
+        if (!c.op || c.op === "=") return c.values.some((v) => have.includes(v));
+        if (c.op === "==") return c.values.every((v) => have.includes(v));
+        return "unknown";
+      }
       case "FracturedItem":
         return boolMatch(ctx.fracturedItem, c);
       case "SynthesisedItem":
@@ -262,7 +272,7 @@
       case "SocketGroup":
         if (ctx.sockets === 0 && isMonotonePositiveOp(c.op)) return false;
         return "unknown";
-      // HasInfluence, EnchantmentPassiveNode, HasEnchantment and
+      // EnchantmentPassiveNode, HasEnchantment and
       // ArchnemesisMod are recognized by the parser but depend on per-instance
       // item data this engine has no model of. They land here on purpose; the
       // parser marked those nodes `unevaluatable: true`, which is what routes
@@ -901,6 +911,7 @@
     }
   }
   var isUniqueBucket = (ninjaType) => ninjaType.startsWith("Unique");
+  var INFLUENCE_NAMES = /* @__PURE__ */ new Set(["Shaper", "Elder", "Crusader", "Hunter", "Redeemer", "Warlord"]);
   function lineContext(line, base) {
     const ctx = { ...base };
     ctx.rarity = isUniqueBucket(line.ninjaType) ? "Unique" : "Normal";
@@ -923,6 +934,10 @@
     }
     if (line.name.startsWith("Replica ") && isUniqueBucket(line.ninjaType)) {
       ctx.replica = true;
+    }
+    if (line.variant) {
+      const parts = line.variant.split("/");
+      if (parts.every((p) => INFLUENCE_NAMES.has(p))) ctx.influence = line.variant;
     }
     return ctx;
   }

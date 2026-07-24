@@ -31,7 +31,9 @@ import type {
 //   - HasExplicitMod: a real per-item mod fact -- but not blanket-unknown either.
 //     A caller that has independently pinned a specific instance's truth value
 //     (compare.ts's per-world fact enumeration, keyed by `hasExplicitModKey`)
-//     gets that pinned answer; only an UNPINNED instance still resolves 'unknown'.
+//     gets that pinned answer; under the default `explicitMods: 'None'` preset
+//     an unpinned instance decides FALSE (a plain drop has no crafting mods);
+//     only `explicitMods: 'Unknown'` leaves it resolving 'unknown'.
 //   - BaseType against a pattern-item (isPattern: true) -- see the BaseType case
 //     below. It is a FACT ABOUT THE ITEM, the same fact for both filters, so it
 //     belongs in the shared world (`baseTypeKey` / `item.baseTypeFacts`), not
@@ -81,10 +83,12 @@ export const DEFAULT_CONTEXT: Context = {
   alwaysShow: false, unidentifiedItemTier: 0, gemLevel: 0, dropLevel: 0,
   width: 1, height: 1, isVaalUnique: false, hasVaalUniqueMod: false,
   baseArmour: 0, baseEvasion: 0, baseEnergyShield: 0,
+  explicitMods: 'None',
   // --- PoE1 (same "plain endgame drop" preset: not a map, no special states) ---
   mapTier: 0, linkedSockets: 0, corruptedMods: 0, enchantmentPassiveNum: 0, memoryStrands: 0,
   hasSearingExarchImplicit: 0, hasEaterOfWorldsImplicit: 0,
   baseDefencePercentile: 0, baseWard: 0,
+  influence: 'None',
   fracturedItem: false, synthesisedItem: false, replica: false, foulborn: false, vestigial: false,
   zanaMemory: false, hasImplicitMod: false, hasCruciblePassiveTree: false,
   transfiguredGem: false, imbued: false, scourged: false, alternateQuality: false,
@@ -141,6 +145,12 @@ export function matchCondition(c: Condition, item: Item, ctx: Context): Tri {
       return !!hemFacts[key];
     }
   }
+  // The explicitMods knob: a plain drop carries none of the filter-named
+  // crafting mods, so every census HEM shape ("has [at least N of] these
+  // mods") is decidably FALSE. 'Unknown' restores the blanket-unknown that
+  // compare.ts turns into per-world facts. A pinned fact (above) still wins --
+  // the pin IS the world's answer.
+  if (c.keyword === 'HasExplicitMod' && ctx.explicitMods === 'None') return false;
   if (c.keyword !== null && UNDECIDABLE.has(c.keyword)) return 'unknown';
 
   switch (c.keyword) {
@@ -289,6 +299,24 @@ export function matchCondition(c: Condition, item: Item, ctx: Context): Tri {
     case 'HasEaterOfWorldsImplicit': return cmp(ctx.hasEaterOfWorldsImplicit, c.op, Number(c.values[0]));
     case 'BaseDefencePercentile': return cmp(ctx.baseDefencePercentile, c.op, Number(c.values[0]));
     case 'BaseWard': return cmp(ctx.baseWard, c.op, Number(c.values[0]));
+    case 'HasInfluence': {
+      // ctx.influence is 'None', one name, or a slash-joined set ('Shaper/Elder').
+      // Bare form matches an item with ANY listed influence (census: every stock
+      // 8.20.0 line is bare); `==` requires ALL listed. The game's uninfluenced
+      // test `HasInfluence None` needs no special case -- membership handles it.
+      //
+      // This used to be undecidable-by-design, and that umbrella'd ENTIRE tier
+      // compares into uncertainty: semi-strict enables `$type->influenced->all`
+      // blocks gated ONLY on `HasInfluence ... + Rarity Rare` (no Class), so
+      // under the default Rare context every item in every world hit an unknown
+      // branch point on the less-strict side -- all 2661 items 'uncertain',
+      // zero rows in any difference bucket.
+      if (c.values.length === 0) return 'unknown';
+      const have = String(ctx.influence).split('/');
+      if (!c.op || c.op === '=') return c.values.some((v) => have.includes(v));
+      if (c.op === '==') return c.values.every((v) => have.includes(v));
+      return 'unknown'; // ordering operator on influence: unhandled shape
+    }
     case 'FracturedItem': return boolMatch(ctx.fracturedItem, c);
     case 'SynthesisedItem': return boolMatch(ctx.synthesisedItem, c);
     case 'Replica': return boolMatch(ctx.replica, c);
@@ -324,7 +352,7 @@ export function matchCondition(c: Condition, item: Item, ctx: Context): Tri {
       if (ctx.sockets === 0 && isMonotonePositiveOp(c.op)) return false;
       return 'unknown';
 
-    // HasInfluence, EnchantmentPassiveNode, HasEnchantment and
+    // EnchantmentPassiveNode, HasEnchantment and
     // ArchnemesisMod are recognized by the parser but depend on per-instance
     // item data this engine has no model of. They land here on purpose; the
     // parser marked those nodes `unevaluatable: true`, which is what routes

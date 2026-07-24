@@ -44,6 +44,10 @@ export const CTX_FIELDS: CtxField[] = [
   // results at all -- because nothing ever pinned them. They are valid PoE2
   // keywords and sit in 72 disabled lines of the real filter, one FilterBlade
   // toggle from being live.
+  // 'None' = the plain-drop preset (no filter-named crafting mods, decides
+  // HasExplicitMod false); 'Unknown' = enumerate mod-worlds (slower, and every
+  // mod-conditional row honestly lands in Uncertain).
+  { key: "explicitMods", label: "Explicit mods", type: "enum", group: "adv", options: ["None", "Unknown"] },
   { key: "baseArmour", label: "Base armour", type: "int", group: "adv" },
   { key: "baseEvasion", label: "Base evasion", type: "int", group: "adv" },
   { key: "baseEnergyShield", label: "Base energy shield", type: "int", group: "adv" },
@@ -59,6 +63,13 @@ export const CTX_FIELDS: CtxField[] = [
   { key: "hasEaterOfWorldsImplicit", label: "Eater of Worlds implicit tier", type: "int", group: "poe1" },
   { key: "baseDefencePercentile", label: "Base defence percentile", type: "int", group: "poe1" },
   { key: "baseWard", label: "Base ward", type: "int", group: "poe1" },
+  {
+    key: "influence",
+    label: "Influence",
+    type: "enum",
+    group: "poe1",
+    options: ["None", "Shaper", "Elder", "Crusader", "Hunter", "Redeemer", "Warlord"],
+  },
   { key: "fracturedItem", label: "Fractured", type: "bool", group: "poe1" },
   { key: "synthesisedItem", label: "Synthesised", type: "bool", group: "poe1" },
   { key: "replica", label: "Replica", type: "bool", group: "poe1" },

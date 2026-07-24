@@ -79,8 +79,8 @@
   });
   check('FC.DEFAULT_CONTEXT is the shared context', function () {
     if (!FC.DEFAULT_CONTEXT || typeof FC.DEFAULT_CONTEXT.areaLevel !== 'number') throw new Error('missing');
-    // 23 PoE2-era knobs + 28 PoE1 knobs. Adding a Context field bumps this ON PURPOSE.
-    eq(Object.keys(FC.DEFAULT_CONTEXT).length, 51, 'context knob count');
+    // 24 PoE2-era knobs + 29 PoE1 knobs. Adding a Context field bumps this ON PURPOSE.
+    eq(Object.keys(FC.DEFAULT_CONTEXT).length, 53, 'context knob count');
   });
   check('the engine parses a trivial filter', function () {
     var r = FC.parseFilter('Show # $type->x $tier->y !s\n\tBaseType == "Gold"\n');

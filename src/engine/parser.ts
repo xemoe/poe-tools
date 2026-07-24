@@ -25,16 +25,22 @@ const CONDITIONS = new Set([
 ]);
 
 // Recognized keywords whose truth depends on per-instance item data this engine
-// has no model of (which influences an item rolled, its socket COLORS, its
-// enchant/implicit mod names). They parse as ordinary conditions -- no "not
-// understood" banner, the block stays diffable, a definitely-false sibling still
-// rules the block out -- but each node is marked `unevaluatable: true` so that:
+// has no model of (socket COLORS, enchant/implicit mod names). They parse as
+// ordinary conditions -- no "not understood" banner, the block stays diffable,
+// a definitely-false sibling still rules the block out -- but each node is
+// marked `unevaluatable: true` so that:
 //   - evaluate() treats the block as an unknown branch point via the normal
 //     matchCondition 'unknown' path, and
 //   - compare.ts's assertPinned recognizes the residual uncertainty as HONEST
 //     AND SURFACED (causedOnlyByUnevaluatable) instead of throwing its
 //     engine-bug backstop. Leaving the flag off is not a lenient choice, it is
 //     the BaseArmour crash: "Internal error", no results at all.
+//
+// HasInfluence and SocketGroup keep the flag even though the evaluator now
+// DECIDES their census shapes (HasInfluence via the ctx.influence knob,
+// SocketGroup via the sockets-0 implication): the flag is the honest-unknown
+// ROUTE for whatever residual shape the evaluator declines (`HasInfluence >= 2`
+// and the like), not a promise that every instance is unknown.
 const UNDECIDABLE_CONDITIONS = new Set([
   'HasInfluence', 'SocketGroup', 'EnchantmentPassiveNode', 'HasEnchantment', 'ArchnemesisMod',
 ]);

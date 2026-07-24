@@ -557,8 +557,10 @@ describe('final-review regressions (golden, against the real filter)', () => {
     const modified = lines.slice();
     modified[i] = modified[i].replace('PlayAlertSound', 'PlayAlertSoundPositional');
 
-    // The two knobs that make the block's own gate (Corrupted + WaystoneTier >= 14) true.
-    const CTX = { ...DEFAULT_CONTEXT, corrupted: true, waystoneTier: 14 };
+    // The knobs that make the block's own gate (Corrupted + WaystoneTier >= 14) true --
+    // and explicitMods 'Unknown', because the detection this test pins flows through the
+    // block's HasExplicitMod gate becoming a shared world fact (see the WHY below).
+    const CTX = { ...DEFAULT_CONTEXT, corrupted: true, waystoneTier: 14, explicitMods: 'Unknown' };
 
     const A = parseFilter(text).blocks;
     const control = parseFilter(text).blocks; // identical bytes, separate parse

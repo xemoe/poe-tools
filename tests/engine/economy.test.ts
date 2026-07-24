@@ -212,7 +212,7 @@ describe('buildEconomyEntries (unit)', () => {
     expect(currency.ctx.replica).toBe(false);
   });
 
-  it('Normal-rarity entries pin every HasExplicitMod condition false; moddable rarities stay unknown', () => {
+  it('Normal-rarity entries pin every HasExplicitMod condition false; moddable rarities decide via the explicitMods preset', () => {
     const hemFilter = parseFilter([
       'Show',
       '\tHasExplicitMod "of the Underground" "Subterranean"',
@@ -222,12 +222,21 @@ describe('buildEconomyEntries (unit)', () => {
       '',
     ].join('\n'));
     const snap = snapshot('poe1', [
-      line({ name: 'Scroll of Wisdom', ninjaType: 'Currency' }), // Normal -> mods impossible
+      line({ name: 'Scroll of Wisdom', ninjaType: 'Currency' }), // Normal -> mods impossible, a GAME RULE
       line({ name: 'Soulwrest', baseType: 'Ezomyte Staff', ninjaType: 'UniqueWeapon' }), // Unique -> could have them
     ]);
     const [scroll, unique] = buildEconomyEntries(snap, [hemFilter.blocks], DEFAULT_CONTEXT);
     expect(evaluate(hemFilter.blocks, scroll.item, scroll.ctx).visibility).toBe('hide');
-    expect(evaluate(hemFilter.blocks, unique.item, unique.ctx).visibility).toBe('uncertain');
+    // Under the default plain-drop preset (explicitMods 'None') the unique line
+    // decides too; 'Unknown' restores the honest per-line uncertainty. The
+    // Normal-rarity pin above is a game rule and holds in BOTH modes.
+    expect(evaluate(hemFilter.blocks, unique.item, unique.ctx).visibility).toBe('hide');
+    const [scrollU, uniqueU] = buildEconomyEntries(snap, [hemFilter.blocks], {
+      ...DEFAULT_CONTEXT,
+      explicitMods: 'Unknown',
+    });
+    expect(evaluate(hemFilter.blocks, scrollU.item, scrollU.ctx).visibility).toBe('hide');
+    expect(evaluate(hemFilter.blocks, uniqueU.item, uniqueU.ctx).visibility).toBe('uncertain');
   });
 
   it('never mutates the caller base context', () => {

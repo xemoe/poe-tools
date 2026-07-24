@@ -66,9 +66,13 @@ describe('comparator (unit)', () => {
   it('a genuinely undecidable condition on only one side -> uncertain, never counted elsewhere', () => {
     const A = parseFilter('Show\n\tBaseType == "X"\n\tHasExplicitMod >=1 "a"\n').blocks;
     const B = parseFilter('Show\n\tBaseType == "X"\n').blocks;
-    const r = compare(A, B, [item('X')], EVAL_CTX);
+    // Mod-worlds are enumerated only under explicitMods 'Unknown'; the row is
+    // honestly uncertain there (fact-true world agrees, fact-false world differs).
+    const r = compare(A, B, [item('X')], { ...EVAL_CTX, explicitMods: 'Unknown' });
     expect(r.rows[0].bucket).toBe('uncertain');
     expect(r.buckets.bothShowSame.length).toBe(0);
+    // Under the plain-drop preset the gate decides false: a decided difference.
+    expect(compare(A, B, [item('X')], EVAL_CTX).rows[0].bucket).toBe('onlyTheirsShows');
   });
 
   it('a resolved classCandidates item (Divine-Orb shape) compares in a single world, no forking needed', () => {
@@ -117,7 +121,7 @@ describe('comparator (unit)', () => {
     text += 'Hide\n';
     const A = parseFilter(text).blocks;
     const B = parseFilter(text).blocks;
-    const r = compare(A, B, [item('X')], EVAL_CTX);
+    const r = compare(A, B, [item('X')], { ...EVAL_CTX, explicitMods: 'Unknown' });
 
     expect(r.boundExceededItems).toBe(1);
     expect(r.rows[0].bucket).toBe('uncertain');
@@ -141,12 +145,15 @@ describe('comparator (unit)', () => {
   it('BUG 1 REGRESSION: mirror-image Show-if-HasExplicitMod-else-Hide vs Hide-if-HasExplicitMod-else-Show must NOT bucket as agreement', () => {
     const A = parseFilter('Show\n\tHasExplicitMod >=1 "SomeMod"\nHide\n').blocks;
     const B = parseFilter('Hide\n\tHasExplicitMod >=1 "SomeMod"\nShow\n').blocks;
-    const r = compare(A, B, [item('X')], EVAL_CTX);
+    const r = compare(A, B, [item('X')], { ...EVAL_CTX, explicitMods: 'Unknown' });
     expect(r.rows[0].bucket).not.toBe('bothHide');
     expect(r.rows[0].bucket).not.toBe('bothShowSame');
     expect(r.rows[0].bucket).toBe('uncertain');
     expect(r.buckets.bothHide.length).toBe(0);
     expect(r.buckets.bothShowSame.length).toBe(0);
+    // The plain-drop preset decides both gates false -- a decided disagreement,
+    // still never an agreement bucket.
+    expect(compare(A, B, [item('X')], EVAL_CTX).rows[0].bucket).toBe('onlyTheirsShows');
   });
 
   // The "no uncertainty inside a fully-pinned world" invariant, exercised through evaluate()
@@ -339,16 +346,24 @@ describe('comparator (golden, against the real filter)', () => {
 describe('compare (PoE1 undecidable conditions)', () => {
   // The BaseArmour crash shape, PoE1 edition: a keyword evaluate() answers 'unknown'
   // for that compare() never enumerates as a world fact. The parser marks
-  // HasInfluence/SocketGroup nodes `unevaluatable: true`, so the residual uncertainty
-  // is honest-and-surfaced (causedOnlyByUnevaluatable) -- rows land in `uncertain`,
-  // the engine-bug backstop stays silent, and the UI keeps its results.
-  it('an influence-gated difference lands in uncertain -- it does NOT trip the engine-bug backstop', () => {
+  // SocketGroup (and residual weird-shape HasInfluence) nodes `unevaluatable: true`,
+  // so the residual uncertainty is honest-and-surfaced (causedOnlyByUnevaluatable)
+  // -- rows land in `uncertain`, the engine-bug backstop stays silent, and the UI
+  // keeps its results.
+  it('an influence-gated rule decides by the influence knob -- hidden for a plain drop, a real diff for an influenced one', () => {
     const A = parseFilter(
       'Show\n\tBaseType == "Ring"\n\tHasInfluence Shaper\n\tSetFontSize 45\nHide\n\tBaseType == "Ring"\n',
     ).blocks;
     const B = parseFilter('Hide\n\tBaseType == "Ring"\n').blocks;
-    const r = compare(A, B, [item('Ring')], EVAL_CTX); // must not throw
-    expect(r.rows[0].bucket).toBe('uncertain');
+    // Default context is a plain, uninfluenced drop: the Shaper gate decides
+    // FALSE, so both filters hide -- not uncertain. Undecidable-by-design here
+    // used to umbrella whole NeverSink tier compares into 100% uncertainty
+    // (semi-strict enables `$type->influenced->all` blocks with no Class gate).
+    const plain = compare(A, B, [item('Ring')], EVAL_CTX);
+    expect(plain.rows[0].bucket).toBe('bothHide');
+    // Flip the knob: the drop IS Shaper-influenced -- a real visibility diff.
+    const shaper = compare(A, B, [item('Ring')], { ...EVAL_CTX, influence: 'Shaper' });
+    expect(shaper.rows[0].bucket).toBe('onlyMineShows');
   });
 
   it('a SocketGroup-gated style difference is uncertain -- not asserted equal, not a crash', () => {

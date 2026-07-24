@@ -49,9 +49,9 @@ export interface EconomyLine {
   mapTier?: number;
   levelRequired?: number;
   corrupted?: boolean;
-  /** poe.ninja variant tag ("Crusader", "5c", "Atlas"); influence variants are
-   * NOT modeled -- HasInfluence is structurally unevaluatable, so those lines
-   * come back 'uncertain' where influence decides, which is the honest answer. */
+  /** poe.ninja variant tag ("Crusader", "5c", "Atlas"). Influence variants
+   * ("Crusader", "Shaper/Elder") are pinned onto ctx.influence by lineContext;
+   * every other variant shape is display-only. */
   variant?: string;
   /** How many poe.ninja lines with IDENTICAL filter-relevant facts were
    * collapsed into this one (the CLI keeps the most valuable representative).
@@ -182,6 +182,9 @@ export function extractEconomySnapshot(text: string): EconomySnapshot | null {
 /** ninjaType buckets whose lines are Unique-rarity drops. */
 const isUniqueBucket = (ninjaType: string): boolean => ninjaType.startsWith('Unique');
 
+/** The six PoE1 influences -- the only variant parts that mean "influenced". */
+const INFLUENCE_NAMES = new Set(['Shaper', 'Elder', 'Crusader', 'Hunter', 'Redeemer', 'Warlord']);
+
 /**
  * The per-line Context: the caller's base Context (their "world knobs" --
  * areaLevel etc.), overridden ONLY by facts this specific line actually
@@ -234,6 +237,14 @@ function lineContext(line: EconomyLine, base: Context): Context {
   if (line.name.startsWith('Replica ') && isUniqueBucket(line.ninjaType)) {
     ctx.replica = true;
   }
+  // An influence variant ("Crusader", "Shaper/Elder") IS the line's influence
+  // state -- pin it, in the same slash-joined shape ctx.influence speaks. Any
+  // variant with a non-influence part ("5c", "Foil Svalinn") is a different
+  // kind of tag and is left alone.
+  if (line.variant) {
+    const parts = line.variant.split('/');
+    if (parts.every((p) => INFLUENCE_NAMES.has(p))) ctx.influence = line.variant;
+  }
   return ctx;
 }
 
@@ -265,8 +276,12 @@ export function buildEconomyEntries(
   // decidably FALSE, and we pin it through the same per-fact mechanism
   // compare.ts uses (item.hasExplicitModFacts). Without this, one ungated
   // `HasExplicitMod` Show block poisons every plain line to 'uncertain'.
-  // Magic/Rare/Unique entries CAN carry mods, so for them the honest answer
-  // stays 'unknown' and the outcome surfaces as uncertain where it matters.
+  // Magic/Rare/Unique entries CAN carry mods; what they answer is governed by
+  // the caller's explicitMods knob (default 'None' decides HasExplicitMod
+  // false -- the plain-drop preset; 'Unknown' surfaces uncertain instead).
+  // The economy page passes DEFAULT_CONTEXT and has no knob UI, so its
+  // moddable-rarity lines DECIDE under the preset; this Normal-rarity pin is
+  // the stronger, mode-independent GAME RULE and holds either way.
   const hemFalse: Record<string, boolean> = {};
   for (const blocks of blockLists) {
     for (const b of blocks) {
