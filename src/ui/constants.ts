@@ -49,7 +49,7 @@ export const CTX_FIELDS: CtxField[] = [
   { key: "baseEnergyShield", label: "Base energy shield", type: "int", group: "adv" },
 
   // PoE1-only knobs, in their own panel: a PoE2 filter never reads them, and
-  // 27 extra rows would bury the fields PoE2 users actually touch.
+  // 28 extra rows would bury the fields PoE2 users actually touch.
   { key: "mapTier", label: "Map tier", type: "int", group: "poe1" },
   { key: "linkedSockets", label: "Linked sockets", type: "int", group: "poe1" },
   { key: "corruptedMods", label: "Corrupted mods", type: "int", group: "poe1" },
@@ -63,6 +63,7 @@ export const CTX_FIELDS: CtxField[] = [
   { key: "synthesisedItem", label: "Synthesised", type: "bool", group: "poe1" },
   { key: "replica", label: "Replica", type: "bool", group: "poe1" },
   { key: "foulborn", label: "Foulborn", type: "bool", group: "poe1" },
+  { key: "vestigial", label: "Vestigial", type: "bool", group: "poe1" },
   { key: "zanaMemory", label: "Zana memory", type: "bool", group: "poe1" },
   { key: "hasImplicitMod", label: "Has implicit mod", type: "bool", group: "poe1" },
   { key: "hasCruciblePassiveTree", label: "Crucible passive tree", type: "bool", group: "poe1" },
