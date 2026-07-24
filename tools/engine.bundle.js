@@ -450,6 +450,18 @@
     };
   }
 
+  // src/engine/types.ts
+  var BUCKET_NAMES = [
+    "onlyTheirsShows",
+    "onlyMineShows",
+    "bothShowDiffer",
+    "bothHideSoundDiffer",
+    "bothShowSame",
+    "bothHide",
+    "agreeVisibilityUnknown",
+    "uncertain"
+  ];
+
   // src/engine/compare.ts
   var SENTINEL_CLASS = " __FC_SENTINEL_CLASS__ ";
   var sameStyle = (x, y) => JSON.stringify(x) === JSON.stringify(y);
@@ -577,6 +589,47 @@
     if (causedOnlyByUnevaluatable(outcome.styleUncertainBecause || [])) return;
     if (outcome.visibility === "uncertain") throw engineBugError(side, item, world, outcome, "'uncertain'");
     if (outcome.styleUncertain) throw engineBugError(side, item, world, outcome, "an UNPINNED STYLE");
+  }
+  function mergeCompareResults(parts) {
+    if (parts.length === 0) {
+      throw new Error(
+        "FC.mergeCompareResults: needs at least one part -- merging zero compares would fabricate an empty result for a comparison that never ran."
+      );
+    }
+    const first = parts[0];
+    for (const p of parts) {
+      if (p.worldClassCount !== first.worldClassCount || p.worldsEvaluated !== first.worldsEvaluated || p.hasExplicitModFactCount !== first.hasExplicitModFactCount || p.baseTypeFactCandidates !== first.baseTypeFactCandidates) {
+        throw new Error(
+          "FC.mergeCompareResults: parts disagree on pair-level fields -- these results did not come from the same filter pair, refusing to merge them into one answer."
+        );
+      }
+    }
+    const buckets = {};
+    for (const name of BUCKET_NAMES) buckets[name] = parts.flatMap((p) => p.buckets[name]);
+    const totals = {
+      mineShown: 0,
+      theirsShown: 0,
+      visibilityUnknowable: 0,
+      uncertain: 0,
+      total: 0
+    };
+    for (const p of parts) {
+      totals.mineShown += p.totals.mineShown;
+      totals.theirsShown += p.totals.theirsShown;
+      totals.visibilityUnknowable += p.totals.visibilityUnknowable;
+      totals.uncertain += p.totals.uncertain;
+      totals.total += p.totals.total;
+    }
+    return {
+      rows: parts.flatMap((p) => p.rows),
+      buckets,
+      totals,
+      worldClassCount: first.worldClassCount,
+      worldsEvaluated: first.worldsEvaluated,
+      hasExplicitModFactCount: first.hasExplicitModFactCount,
+      baseTypeFactCandidates: first.baseTypeFactCandidates,
+      boundExceededItems: parts.reduce((sum, p) => sum + p.boundExceededItems, 0)
+    };
   }
   function compare(blocksA, blocksB, items, ctx) {
     const allClasses = /* @__PURE__ */ new Set();
@@ -1179,6 +1232,7 @@
     deriveItemSet,
     evaluate,
     compare,
+    mergeCompareResults,
     ruleDiff,
     matchCondition,
     hasExplicitModKey,

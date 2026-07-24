@@ -36,6 +36,7 @@ import type {
   Block, Buckets, CompareResult, Condition, Context, Directive, Item, Outcome, Row, Style,
   Totals, WorldVerdict,
 } from './types';
+import { BUCKET_NAMES } from './types';
 
 // A class value guaranteed not to collide with any real class name in either
 // filter -- represents "some class neither filter ever mentions". Omitting this
@@ -350,6 +351,65 @@ function assertPinned(side: string, item: Item, world: Item, outcome: Outcome): 
   if (causedOnlyByUnevaluatable(outcome.styleUncertainBecause || [])) return;
   if (outcome.visibility === 'uncertain') throw engineBugError(side, item, world, outcome, "'uncertain'");
   if (outcome.styleUncertain) throw engineBugError(side, item, world, outcome, 'an UNPINNED STYLE');
+}
+
+// Merges per-item-slice compare() results back into one CompareResult, so a caller
+// (the UI) can slice the item set, run compare() per slice with breathing room in
+// between, and still end up with EXACTLY the monolithic result -- a golden test pins
+// merged == monolithic on both games' real filters.
+//
+// Sound because every per-call ingredient that is NOT per-item (class pool, fact
+// occurrences, representative classes) is a property of the FILTER PAIR alone:
+// compare() recomputes the identical values for every slice, and each row depends
+// only on its own item plus those pair-level values. The pair-level summary fields
+// are therefore identical in every part (asserted below, never assumed) and the
+// per-item fields simply concatenate/sum.
+export function mergeCompareResults(parts: CompareResult[]): CompareResult {
+  if (parts.length === 0) {
+    throw new Error(
+      'FC.mergeCompareResults: needs at least one part -- merging zero compares would ' +
+      'fabricate an empty result for a comparison that never ran.',
+    );
+  }
+  const first = parts[0];
+  for (const p of parts) {
+    if (
+      p.worldClassCount !== first.worldClassCount ||
+      p.worldsEvaluated !== first.worldsEvaluated ||
+      p.hasExplicitModFactCount !== first.hasExplicitModFactCount ||
+      p.baseTypeFactCandidates !== first.baseTypeFactCandidates
+    ) {
+      throw new Error(
+        'FC.mergeCompareResults: parts disagree on pair-level fields -- these results ' +
+        'did not come from the same filter pair, refusing to merge them into one answer.',
+      );
+    }
+  }
+
+  const buckets = {} as Buckets;
+  for (const name of BUCKET_NAMES) buckets[name] = parts.flatMap((p) => p.buckets[name]);
+
+  const totals: Totals = {
+    mineShown: 0, theirsShown: 0, visibilityUnknowable: 0, uncertain: 0, total: 0,
+  };
+  for (const p of parts) {
+    totals.mineShown += p.totals.mineShown;
+    totals.theirsShown += p.totals.theirsShown;
+    totals.visibilityUnknowable += p.totals.visibilityUnknowable;
+    totals.uncertain += p.totals.uncertain;
+    totals.total += p.totals.total;
+  }
+
+  return {
+    rows: parts.flatMap((p) => p.rows),
+    buckets,
+    totals,
+    worldClassCount: first.worldClassCount,
+    worldsEvaluated: first.worldsEvaluated,
+    hasExplicitModFactCount: first.hasExplicitModFactCount,
+    baseTypeFactCandidates: first.baseTypeFactCandidates,
+    boundExceededItems: parts.reduce((sum, p) => sum + p.boundExceededItems, 0),
+  };
 }
 
 export function compare(blocksA: Block[], blocksB: Block[], items: Item[], ctx: Context): CompareResult {

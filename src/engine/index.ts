@@ -5,7 +5,7 @@
 // because `type="module"` fails on `file://`, and tools/filter-compare.html must
 // keep opening by double-click with nothing installed. That property is the whole
 // reason the bundle is a committed artifact.
-import { compare } from './compare';
+import { compare, mergeCompareResults } from './compare';
 import {
   buildEconomyEntries, convertValue, extractEconomySnapshot, isEconomySnapshot,
 } from './economy';
@@ -22,6 +22,7 @@ export const FC = {
   deriveItemSet,
   evaluate,
   compare,
+  mergeCompareResults,
   ruleDiff,
   matchCondition,
   hasExplicitModKey,
@@ -44,7 +45,7 @@ globalScope.FC = FC;
 export {
   baseTypeKey, buildEconomyEntries, compare, convertValue, DEFAULT_CONTEXT, deriveItemSet,
   detectGame, evaluate, extractEconomySnapshot, hasExplicitModKey, isEconomySnapshot,
-  matchCondition, parseFilter, ruleDiff, UNDECIDABLE,
+  matchCondition, mergeCompareResults, parseFilter, ruleDiff, UNDECIDABLE,
 };
 export type { EconomyEntry, EconomyLine, EconomySnapshot } from './economy';
 export type { Game } from './game';

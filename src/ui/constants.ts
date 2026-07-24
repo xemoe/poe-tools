@@ -103,6 +103,16 @@ export const SHAPE_GLYPH: Record<string, string> = {
 
 export const DEBOUNCE_MS = 400
 
+// Items per FC.compare slice. A full PoE1-pair pass is ~2.2s in one synchronous
+// call; slicing (~150 items ≈ ~130ms/slice on the same hardware) lets the main
+// thread paint progress between slices. mergeCompareResults() makes the sliced
+// result provably identical to the monolithic one (golden test pins it).
+// Known ceiling: item cost is uneven (PoE1's six abyss rings measure ~100ms
+// EACH and sit adjacent in the item set), so one slice can spike to ~600ms.
+// Upgrade path if that ever matters: adapt the slice size to measured slice
+// time instead of a fixed count.
+export const COMPARE_CHUNK_ITEMS = 150
+
 export type ViewId = "diff" | "side" | "strict" | "rules"
 
 export const VIEW_TABS: { id: ViewId; label: string }[] = [

@@ -17,7 +17,7 @@ import { DiffView } from "./components/views/DiffView"
 import { RulesView } from "./components/views/RulesView"
 import { SideView } from "./components/views/SideView"
 import { StrictView } from "./components/views/StrictView"
-import { CTX_FIELDS, DEBOUNCE_MS, VIEW_TABS } from "./constants"
+import { COMPARE_CHUNK_ITEMS, CTX_FIELDS, DEBOUNCE_MS, VIEW_TABS } from "./constants"
 import type { ViewId } from "./constants"
 import { engine } from "./fc"
 import { loadFilterFile } from "./lib/filter-file"
@@ -101,19 +101,33 @@ export function App() {
   }
 
   // A full pass over the real filter measures ~2.2s -- never block the UI
-  // thread without feedback. This effect flips on the "comparing" state and
-  // only runs the synchronous FC.compare call one macrotask later: passive
-  // effects run after the commit is painted, and the setTimeout(0) keeps the
-  // paint ahead of the blocking call. (NOT requestAnimationFrame -- rAF is
-  // throttled to nothing in background tabs, which would stall the compare
-  // until the tab is foregrounded.)
+  // thread without feedback. The item set is sliced and FC.compare runs once
+  // per slice (mergeCompareResults reassembles the exact monolithic result --
+  // golden-test-pinned), yielding to the event loop between slices so the
+  // status line actually paints. The initial setTimeout(0) keeps the first
+  // paint ahead of the first slice (passive effects run after the commit is
+  // painted). Between slices the yield is a MessageChannel task, NOT
+  // setTimeout: background tabs clamp timers to >=1s, which would stretch a
+  // ~20-slice compare to ~20s in a background tab. (And NOT
+  // requestAnimationFrame -- rAF is throttled to nothing in background tabs,
+  // which would stall the compare until the tab is foregrounded.)
+  //
+  // A context change or new file mid-compare bumps compareTick; the cleanup
+  // flips `cancelled` so the superseded run stops slicing and writes nothing.
   useEffect(() => {
     if (compareTick === 0) return
     if (!a || !b || !a.looksLikeFilter || !b.looksLikeFilter) return
     setComparing(true)
     setFatalError(null)
     setStatus("Comparing…")
-    const timer = setTimeout(() => {
+    let cancelled = false
+    const yieldToEventLoop = () =>
+      new Promise<void>((resolve) => {
+        const ch = new MessageChannel()
+        ch.port1.onmessage = () => resolve()
+        ch.port2.postMessage(null)
+      })
+    const timer = setTimeout(async () => {
       try {
         const ctx = buildContext(ctxValues)
         // PURE PERFORMANCE. Byte-identical input in both zones means both
@@ -125,12 +139,30 @@ export function App() {
         const blocksA = a.blocks
         const blocksB = a.text === b.text ? blocksA : b.blocks
         const derived = engine().deriveItemSet([blocksA, blocksB])
-        setResult(engine().compare(blocksA, blocksB, derived.items, ctx))
+        const items = derived.items
+        const slices: (typeof items)[] = []
+        for (let i = 0; i < items.length; i += COMPARE_CHUNK_ITEMS) {
+          slices.push(items.slice(i, i + COMPARE_CHUNK_ITEMS))
+        }
+        // Degenerate pair with zero derived items: still one (empty) compare,
+        // so the result is the engine's own honest empty answer, not a fake.
+        if (slices.length === 0) slices.push([])
+        const parts: CompareResult[] = []
+        for (const slice of slices) {
+          if (cancelled) return
+          parts.push(engine().compare(blocksA, blocksB, slice, ctx))
+          const done = Math.min(parts.length * COMPARE_CHUNK_ITEMS, items.length)
+          setStatus(`Comparing… ${done}/${items.length} items`)
+          await yieldToEventLoop()
+        }
+        if (cancelled) return
+        setResult(engine().mergeCompareResults(parts))
         setCoverage(derived.coverage)
         setRuleDiff(engine().ruleDiff(blocksA, blocksB))
         setComparing(false)
         setStatus("Up to date")
       } catch (err: unknown) {
+        if (cancelled) return
         setComparing(false)
         setResult(null)
         setCoverage(null)
@@ -139,7 +171,10 @@ export function App() {
         setStatus("Error — see below")
       }
     }, 0)
-    return () => clearTimeout(timer)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
   }, [compareTick])
 
   function renderActiveView() {
