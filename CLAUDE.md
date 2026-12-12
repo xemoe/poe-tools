@@ -46,7 +46,7 @@ goldens' `REAL_FILTER_PATH` with it). Never fabricate that file from stock.
 | `src/ui/economy/*.tsx` | The economy-review page. Reuses the compare page's components (DropZone, OutcomeChip, ThemeToggle) + `react-data-table-component` themed via CSS-variable references (both themes from one theme object). |
 | `src/cli/update.ts` | The three-way FilterBlade update report (per-game via `GAME_CONFIGS` + `--game`/auto-detect). |
 | `src/cli/economy.ts` | The poe.ninja snapshot fetcher (per-game bucket lists + curated class hints in `GAME_APIS`; pure normalize/dedupe/render functions, `scripts/economy.mjs` owns process/network/writes). poe.ninja sends NO CORS headers — that is WHY this is a CLI and the browser loads committed snapshots. |
-| `tests/**/*.test.ts` | The suite: 283 tests (vitest). Goldens read BOTH real filters from disk. Economy tests use in-memory fixtures — never the committed data files (those regenerate). |
+| `tests/**/*.test.ts` | The suite: 316 tests (vitest). Goldens read BOTH real filters from disk. Economy tests use in-memory fixtures — never the committed data files (those regenerate). |
 | `.github/workflows/pages.yml` | Deploys `tools/` to GitHub Pages (`https://xemoe.github.io/poe-tools/`; tools/ is the site root, economy-review doubles as `index.html`) on pushes to main that touch `tools/`. **No build** — the committed artifacts ARE the site; the workflow's `verify:bundle` step only guards against deploying a stale one. |
 
 ## Deploy (either game)
@@ -85,9 +85,9 @@ Commit before and after any edit to a `.filter` — git is the only undo. A diff
 ## Sounds
 
 - Syntax: `CustomAlertSound "<file>.mp3" <volume>` — volume is always present. Never drop it.
-- PoE2: `3uniques.mp3` (64 refs) is the general **"valuable"** alert, not a uniques-only sound.
+- PoE2: `3uniques.mp3` (64 active refs; 15 more inside disabled blocks) is the general **"valuable"** alert, not a uniques-only sound.
 - An mp3's presence in a folder is never evidence the filter uses it. Grep before assuming.
-- `sound3/4/5/7/8.mp3` in `poe2/0.5/` are unreferenced *here* but **`oMySelf.filter` in the PoE2 game folder uses several**. Do not delete mp3s.
+- `sound3/4/5/7/8.mp3`, `sound2_rag.mp3` and `Voiceline_Little_Princess_JP_072.mp3` in `poe2/0.5/` are unreferenced *here* but **`oMySelf.filter` in the PoE2 game folder uses several**. Do not delete mp3s.
 - PoE1 currently has **zero** `CustomAlertSound` lines (pinned by a golden test). If a customization ever adds one, add the mp3 to `poe1/3.29/` and its ReadMe — see `docs/local-customizations-poe1.md`.
 
 ## Keep each patch folder a self-contained bundle
@@ -103,6 +103,9 @@ Commit before and after any edit to a `.filter` — git is the only undo. A diff
 - Developing needs npm: `typescript`, `vitest`, `esbuild` for the engine; `react`, `react-dom`, `tailwindcss`, `@tailwindcss/cli`, `radix-ui`, `lucide-react`, `react-data-table-component`, `class-variance-authority`, `clsx`, `tailwind-merge`, `tw-animate-css` for the UI (all devDependencies; shadcn/ui components are vendored source under `src/ui/components/ui/`, added via `npx shadcn@latest add`).
 - **Running the browser tools needs nothing installed.** Both pages must keep opening by double-click on a bare machine. That is why `npm run build` produces **four committed artifacts** — `tools/engine.bundle.js`, `tools/app.bundle.js` and `tools/economy.bundle.js` (classic-script IIFEs: TypeScript compiles to ES modules and `type="module"` **dies on `file://`**) and `tools/app.css` (compiled Tailwind, shared by both pages). Script ORDER matters: engine first (defines global `FC`), then on economy-review the `economy.<game>.js` data files (define `FC_ECONOMY`), page bundle LAST. Never point the HTML at `src/`, never make the pages load modules, never delete a committed artifact, no CDN tags.
 - Edited `src/engine/*.ts`, `src/ui/*` or `src/ui/app.css`? Run `npm run build` and **commit the artifacts too**, or the page a user double-clicks runs stale code. `npm run verify:bundle` is what catches that.
+- **`verify:bundle` says STALE but you changed no source? Suspect `node_modules` first.** After pulling a dependency bump, run `npm ci`: an outdated local toolchain (e.g. Tailwind 4.3.3 installed vs 4.3.5 locked) builds different output than CI's `npm ci` does. Compare installed vs `package-lock.json` versions before touching an artifact — rebuilding from a stale toolchain commits artifacts CI then rejects.
+- **CI never runs the suite.** `.github/workflows/pages.yml` runs only `npm ci` + `verify:bundle`; `npm test` and `npm run typecheck` run only locally, on Windows. The CLI builds every repo-relative path with platform `join` (the update report prints `poe2\1.0\neversink\…` here), so tests assert paths with `join(...)` — a hardcoded `/` literal passes on Linux and fails on this machine.
+- `src/cli/update.ts` contains two deliberate raw NUL bytes (composite-key separators), so `grep` reports "Binary file matches" and `file` says `data`. Use `grep -a`. They are intentional, not corruption.
 - **The browser pages fetch no data — the data comes to THEM.** poe.ninja sends no CORS headers, so `npm run economy` (Node, the repo's only networked command) fetches the price snapshots and commits them as `tools/economy.<game>.js`. Never add a fetch to a page; refresh the snapshot instead. ONE deliberate exception to "zero network": the economy page's item-detail panel shows item art via plain `<img>` tags pointing at `web.poecdn.com` (URLs bundled in the snapshot; browser-cached). No `fetch()`/XHR anywhere; offline, everything but the art still works.
 - **`tools/` and `src/` are read-only w.r.t. filters.** They only ever read `.filter` files, never write one — a tool that wrote to the user's live game config could destroy work irrecoverably. Tests that need a modified filter build the variant **in memory**, never on disk.
 
@@ -112,11 +115,11 @@ Commit before and after any edit to a `.filter` — git is the only undo. A diff
 | Every sound resolves | `grep -o '^CustomAlertSound "[^"]*"'` → confirm each file exists in the deploy folder |
 | Line endings intact | `git ls-files --eol -- '*.filter'` → the two current filters must read `i/crlf w/crlf attr/-text` |
 | Engine types | `npm run typecheck` (`tsc --noEmit`, strict) |
-| Engine tests | `npm test` — 283 vitest tests. Goldens read both real filters straight from disk; no drag-and-drop, no human |
+| Engine tests | `npm test` — 316 vitest tests. Goldens read both real filters straight from disk; no drag-and-drop, no human |
 | Shipped artifacts are fresh | `npm run verify:bundle` — rebuilds all four committed built `tools/` artifacts (engine/app/economy bundles + CSS) and fails if any is stale. Does NOT cover the `economy.<game>.js` data snapshots |
 | The bundle works where it ships | Open `tools/tests.html`, drop each game's real filter on its section. Only a browser can test the artifact |
 | Update survival report | `npm run update -- <new-export.filter> [--game poe1\|poe2]` — game auto-detected from the export's header |
-| Economy snapshots fresh | `npm run economy [-- --game poe1\|poe2 [--league "<name>"]]` — **the ONLY networked command in the repo** (poe.ninja; league auto-picked from its leagues endpoint). Rewrites `tools/economy.<game>.js`; commit them like the bundles. The browser pages themselves still fetch no data (item-art `<img>`s from the PoE CDN are the one external load) |
+| Economy snapshots fresh | `npm run economy [-- --game poe1\|poe2 [--league "<name>"]]` — **the ONLY networked command in the repo** (poe.ninja; league auto-picked from its leagues endpoint). Rewrites `tools/economy.<game>.js`; commit them like the bundles. The price unit is whatever poe.ninja reports as `primary` (PoE1 chaos; PoE2 switched divine → exalted with the 1.0 league) — code converts via `snapshot.rates`, never assume a unit. The browser pages themselves still fetch no data (item-art `<img>`s from the PoE CDN are the one external load) |
 
 Upstream updates (either game): commit first, drop the new FilterBlade export over the old file, then `npm run update` + `git diff` to see exactly what NeverSink changed and whether any local edit was lost.
 
