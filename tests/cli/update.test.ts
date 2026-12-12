@@ -4,6 +4,7 @@
 // Nothing here reads the patch folders (poe2/0.5/, poe1/3.29/) -- these tests must
 // keep passing when the user re-downloads a filter, and they must fail for a reason
 // that is about the LOGIC, not about whatever happens to be on disk today.
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -158,7 +159,9 @@ describe('cross-version updates -- each side gets the stock of ITS OWN release',
     expect(exitCodeFor(r)).toBe(0);
 
     const text = renderReport(r, false);
-    expect(text).toContain('poe2/1.0/neversink/stock-5.filter (VERSION 1.0.0a)');
+    // The report joins dir + name with the platform separator, like every
+    // repo-relative path in the CLI -- so the expectation must too.
+    expect(text).toContain(`${join('poe2', '1.0', 'neversink', 'stock-5.filter')} (VERSION 1.0.0a)`);
     expect(text).not.toContain('STOCK VERSION MISMATCH');
   });
 
