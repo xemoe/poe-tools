@@ -6,7 +6,8 @@ import type { Block, Condition, Directive, Op, ParseResult, SourceLine, Tag } fr
 // drift. Cross-game leakage is harmless: a keyword the GAME would reject still
 // parses here, and the evaluator answers honestly for it.
 const CONDITIONS = new Set([
-  // Shared + PoE2
+  // Shared + PoE2 (re-verified against all 7 stock NeverSink 1.0.0a tiers for
+  // PoE2 1.0: 0 unparsed lines, no keyword 0.10.3 did not already use)
   'AlwaysShow', 'AnyEnchantment', 'AreaLevel', 'BaseType', 'Class',
   'Corrupted', 'DropLevel', 'GemLevel', 'HasExplicitMod', 'HasVaalUniqueMod', 'Height', 'Identified',
   'IsVaalUnique', 'ItemLevel', 'Mirrored', 'Quality', 'Rarity', 'Sockets', 'StackSize',

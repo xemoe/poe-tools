@@ -23,6 +23,12 @@ One folder per game patch (`poe2/0.5/`, `poe1/3.29`, later ones alongside). Work
 newest; never edit an older one. The patch folders are **staging** — editing them has
 **zero** in-game effect until copied to the game folder above.
 
+**`poe2/1.0/` is stock-only for now**: its `neversink/` holds NeverSink 1.0.0a (PoE2 1.0)
+byte-for-byte, but there is no deliverable there yet. The PoE2 deliverable stays
+`poe2/0.5/POE2_0_0_5.filter` until the user's own FilterBlade 1.0 export is dropped in as
+`poe2/1.0/POE2_1_0.filter` (then move `GAME_CONFIGS.poe2` in `src/cli/update.ts` and the
+goldens' `REAL_FILTER_PATH` with it). Never fabricate that file from stock.
+
 ## Shared layout
 
 | Path | Role |
@@ -61,7 +67,7 @@ The user customizes on FilterBlade (per-game URLs above) and **re-downloads**. A
 - Prefer telling the user *what to change on FilterBlade* over silently patching the file, unless they ask for a local edit.
 - Neither file has a "do not edit" banner. Do not fabricate or quote one.
 - Preserve the `$type->` / `$tier->` / `!style` tags on any block you touch — FilterBlade's identity keys. The game ignores them; stripping them destroys round-tripping, diffing, and the update report.
-- `# VERSION:` in each file's header is NeverSink's filter version (`0.10.3.x` PoE2, `8.20.0b` PoE1), **not** the game patch. It has nothing to do with the folder names `0.5`/`3.29`. Never hand-edit it to reconcile them.
+- `# VERSION:` in each file's header is NeverSink's filter version (`0.10.3.x` PoE2 0.5, `1.0.0a` PoE2 1.0 stock, `8.20.0b` PoE1), **not** the game patch. `npm run update` uses it to pick each side's stock (see Tooling). It has nothing to do with the folder names `0.5`/`3.29`. Never hand-edit it to reconcile them.
 - **`poe1/3.29/POE1_3_29.filter` is currently byte-identical to its stock tier.** The update report derives zero customizations from it — expected, not a bug. That ends the first time the user runs it through FilterBlade.
 
 ## Editing rules
@@ -113,6 +119,8 @@ Commit before and after any edit to a `.filter` — git is the only undo. A diff
 | Economy snapshots fresh | `npm run economy [-- --game poe1\|poe2 [--league "<name>"]]` — **the ONLY networked command in the repo** (poe.ninja; league auto-picked from its leagues endpoint). Rewrites `tools/economy.<game>.js`; commit them like the bundles. The browser pages themselves still fetch no data (item-art `<img>`s from the PoE CDN are the one external load) |
 
 Upstream updates (either game): commit first, drop the new FilterBlade export over the old file, then `npm run update` + `git diff` to see exactly what NeverSink changed and whether any local edit was lost.
+
+A NEW NeverSink release (e.g. PoE2 0.10.3 → 1.0.0a) first needs its 7 stock tiers in `<game>/<patch>/neversink/`, byte-for-byte. `npm run update` searches every such folder and matches each filter's `# VERSION:` to its own release's stock (current → old stock, export → new stock); with no matching release on disk it falls back to the primary folder and prints `STOCK VERSION MISMATCH`. Never "fix" that warning by editing a VERSION header.
 
 The engine's PoE1/PoE2 keyword knowledge is a **census, not a guarantee** — NeverSink adds league-mechanic keywords. An unknown keyword degrades safely (the block becomes an honest unknown branch point, listed in the UI banner), but when one shows up: add it to `CONDITIONS` in `src/engine/parser.ts`, decide knob-vs-undecidable in the evaluator (see the Tier pattern in git history), rebuild the bundle, re-measure the goldens.
 

@@ -16,8 +16,16 @@
 //
 // IT NEVER WRITES TO A .filter. Report only; deployment stays a human action.
 //
+// EACH SIDE GETS THE STOCK OF ITS OWN VERSION. Every `<game>/<patch>/neversink/`
+// folder holds one NeverSink release (poe2/0.5 = 0.10.3, poe2/1.0 = 1.0.0a). A
+// cross-version update (0.10.3 export -> 1.0.0a export) must diff the current
+// filter against 0.10.3 stock and the export against 1.0.0a stock -- one shared
+// stock would bill every 1.0 rule to the user as a "customization". When no
+// stock of the filter's version exists, the tier match from the primary folder
+// is used and the report SAYS the versions differ; it never pretends they match.
+//
 // THE ATTRIBUTION CAVEAT, STATED IN CODE BECAUSE IT MUST NOT BE FORGOTTEN: the
-// stock bases are a FIXED NeverSink version (0.10.3) while the user's exports
+// stock bases are a FIXED NeverSink version (e.g. 0.10.3) while the user's exports
 // carry a build stamp (0.10.3.2026.191.1). So "differs from stock" also picks up
 // NeverSink's own economy re-tiering between builds. We do not guess which is
 // which. We attribute only the facets that re-tiering provably cannot produce
@@ -45,7 +53,17 @@ export interface GameConfig {
   /** Display name, and the game folder the deploy instructions point at. */
   label: string;
   currentRel: string;
+  /**
+   * The PRIMARY stock folder: the release the current filter was built from.
+   * Searched first, and the fallback when no folder holds a stock of a
+   * filter's exact version.
+   */
   stockDirRel: string;
+  /**
+   * The game's root folder. Every `<gameRootRel>/<patch>/neversink/` is a stock
+   * set too, so an export of a NEWER NeverSink release finds its own stock.
+   */
+  gameRootRel: string;
   /** Sounds resolve relative to the loaded .filter, so this is the filter's own folder. */
   soundDirRel: string;
 }
@@ -54,8 +72,11 @@ export const GAME_CONFIGS: Record<Game, GameConfig> = {
   poe2: {
     game: 'poe2',
     label: 'Path of Exile 2',
+    // The deliverable stays on 0.5 until the user's own FilterBlade export of
+    // NeverSink 1.0.0a replaces it; poe2/1.0/neversink is found via gameRootRel.
     currentRel: join('poe2', '0.5', 'POE2_0_0_5.filter'),
     stockDirRel: join('poe2', '0.5', 'neversink'),
+    gameRootRel: 'poe2',
     soundDirRel: join('poe2', '0.5'),
   },
   poe1: {
@@ -63,6 +84,7 @@ export const GAME_CONFIGS: Record<Game, GameConfig> = {
     label: 'Path of Exile',
     currentRel: join('poe1', '3.25', 'POE1_3_25.filter'),
     stockDirRel: join('poe1', '3.25', 'neversink'),
+    gameRootRel: 'poe1',
     soundDirRel: join('poe1', '3.25'),
   },
 };
@@ -545,11 +567,49 @@ export interface StockBase {
   name: string;
   tier: string;
   text: string;
+  /** The stock's own `# VERSION:` (e.g. "1.0.0a"); null/absent when unknown. */
+  version?: string | null;
+  /** Display folder it was loaded from (e.g. "poe2/1.0/neversink"). */
+  dir?: string;
 }
 
-export function findStock(tier: string | null, bases: StockBase[]): StockBase | null {
+/**
+ * Does a filter of VERSION `filterVersion` descend from a stock of VERSION
+ * `stockVersion`? FilterBlade exports append a build stamp to NeverSink's
+ * release ("0.10.3.2026.191.1" is built on "0.10.3"), so the stock version must
+ * be the whole version or a dot-bounded prefix of it. "1.0.0" does NOT match
+ * "1.0.0a" -- a letter suffix is a different release.
+ */
+export function stockVersionMatches(filterVersion: string | null, stockVersion: string | null | undefined): boolean {
+  if (!filterVersion || !stockVersion) return false;
+  const f = filterVersion.trim().toLowerCase();
+  const s = stockVersion.trim().toLowerCase();
+  return f === s || f.startsWith(`${s}.`);
+}
+
+/**
+ * The stock base for `tier`, preferring the one whose VERSION the filter
+ * descends from (longest matching version wins). With no version match -- or
+ * no version given -- the FIRST tier match is returned: `bases` lists the
+ * primary folder first, so that is the pre-multi-version behaviour. Whether
+ * the versions actually line up is reported separately (see
+ * stockVersionMatches), never silently assumed. A tier with no stock at all is
+ * still null: never a "close enough" tier.
+ */
+export function findStock(tier: string | null, bases: StockBase[], version: string | null = null): StockBase | null {
   if (tier === null) return null;
-  return bases.find((b) => normalizeTier(b.tier) === tier) ?? null;
+  const sameTier = bases.filter((b) => normalizeTier(b.tier) === tier);
+  if (sameTier.length === 0) return null;
+  const byVersion = sameTier
+    .filter((b) => stockVersionMatches(version, b.version))
+    .sort((a, b) => (b.version ?? '').length - (a.version ?? '').length);
+  return byVersion[0] ?? sameTier[0] ?? null;
+}
+
+/** True when both versions are known and the stock is NOT the filter's own release. */
+function versionMismatch(filterVersion: string | null, stock: StockBase | null): boolean {
+  if (stock === null || !filterVersion || !stock.version) return false;
+  return !stockVersionMatches(filterVersion, stock.version);
 }
 
 // ---------------------------------------------------------------------------
@@ -592,6 +652,10 @@ export interface Report {
   exportVersion: string | null;
   stockOld: StockBase | null;
   stockNew: StockBase | null;
+  /** The current filter's stock is a DIFFERENT NeverSink release than the filter. */
+  stockOldVersionMismatch: boolean;
+  /** The export's stock is a DIFFERENT NeverSink release than the export. */
+  stockNewVersionMismatch: boolean;
   /** True when a stock base was found for BOTH sides; false => two-way fallback. */
   threeWay: boolean;
   atRisk: AtRisk[];
@@ -615,8 +679,10 @@ export function analyze(input: AnalyzeInput): Report {
 
   const currentTier = normalizeTier(headerField(input.currentText, 'TYPE'));
   const exportTier = normalizeTier(headerField(input.exportText, 'TYPE'));
-  const stockOld = findStock(currentTier, input.stockBases);
-  const stockNew = findStock(exportTier, input.stockBases);
+  const currentVersion = headerField(input.currentText, 'VERSION');
+  const exportVersion = headerField(input.exportText, 'VERSION');
+  const stockOld = findStock(currentTier, input.stockBases, currentVersion);
+  const stockNew = findStock(exportTier, input.stockBases, exportVersion);
   const threeWay = stockOld !== null && stockNew !== null;
 
   const parseNotes: string[] = [];
@@ -650,10 +716,12 @@ export function analyze(input: AnalyzeInput): Report {
     stockDirLabel: input.stockDirLabel ?? join(input.soundDir, 'neversink'),
     currentTier,
     exportTier,
-    currentVersion: headerField(input.currentText, 'VERSION'),
-    exportVersion: headerField(input.exportText, 'VERSION'),
+    currentVersion,
+    exportVersion,
     stockOld,
     stockNew,
+    stockOldVersionMismatch: versionMismatch(currentVersion, stockOld),
+    stockNewVersionMismatch: versionMismatch(exportVersion, stockNew),
     threeWay,
     impact,
     sounds,
@@ -759,9 +827,24 @@ export function renderReport(r: Report, all: boolean): string {
   o.push(`            TYPE ${r.currentTier ?? '(no # TYPE: header)'} | VERSION ${r.currentVersion ?? '(none)'}`);
   o.push(`  export  : ${r.exportLabel}`);
   o.push(`            TYPE ${r.exportTier ?? '(no # TYPE: header)'} | VERSION ${r.exportVersion ?? '(none)'}`);
-  if (r.stockOld) o.push(`  stock (for current) : ${r.stockOld.name}`);
-  if (r.stockNew) o.push(`  stock (for export)  : ${r.stockNew.name}`);
+  const stockLine = (s: StockBase): string =>
+    `${s.dir ? join(s.dir, s.name) : s.name}${s.version ? ` (VERSION ${s.version})` : ''}`;
+  if (r.stockOld) o.push(`  stock (for current) : ${stockLine(r.stockOld)}`);
+  if (r.stockNew) o.push(`  stock (for export)  : ${stockLine(r.stockNew)}`);
   o.push('');
+
+  const mismatches: [string, string | null, StockBase | null][] = [];
+  if (r.stockOldVersionMismatch) mismatches.push(['current filter', r.currentVersion, r.stockOld]);
+  if (r.stockNewVersionMismatch) mismatches.push(['export', r.exportVersion, r.stockNew]);
+  if (mismatches.length > 0) {
+    o.push('!! STOCK VERSION MISMATCH -- ATTRIBUTION BELOW IS LESS RELIABLE. !!');
+    for (const [who, v, s] of mismatches) {
+      o.push(`  The ${who} is VERSION ${v ?? '(none)'}, but the only stock for its tier is VERSION ${s?.version ?? '(none)'}.`);
+    }
+    o.push('  NeverSink\'s own changes between those releases will show up as "yours" on that');
+    o.push('  side. Add the matching release\'s stock tiers as <game>/<patch>/neversink/ and re-run.');
+    o.push('');
+  }
 
   if (!r.threeWay) {
     o.push('!! NO STOCK BASE -> TWO-WAY DIFF ONLY. AT-RISK DETECTION IS UNAVAILABLE. !!');
@@ -1010,16 +1093,48 @@ const USAGE = [
   '  Never writes to a .filter.',
 ].join('\n');
 
-export function loadStockBases(root: string, cfg: GameConfig): StockBase[] {
-  const dir = join(root, cfg.stockDirRel);
+/** Patch folder names ("0.5", "1.0", "3.29") compared numerically, newest first. */
+function byPatchDesc(a: string, b: string): number {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pb[i] ?? 0) - (pa[i] ?? 0);
+    if (d !== 0 && !Number.isNaN(d)) return d;
+  }
+  return b.localeCompare(a);
+}
+
+function loadStockDir(root: string, dirRel: string): StockBase[] {
+  const dir = join(root, dirRel);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f) => f.toLowerCase().endsWith('.filter'))
+    .sort()
     .map((name) => {
       const text = readFileSync(join(dir, name), 'utf8');
-      return { name, tier: headerField(text, 'TYPE') ?? '', text };
+      return { name, tier: headerField(text, 'TYPE') ?? '', text, version: headerField(text, 'VERSION'), dir: dirRel };
     })
     .filter((b) => b.tier !== '');
+}
+
+/**
+ * Every stock base this game has: the PRIMARY folder (cfg.stockDirRel) first,
+ * then every other `<gameRootRel>/<patch>/neversink/`, newest patch first.
+ * Order matters only for the no-version-match fallback in findStock.
+ */
+export function loadStockBases(root: string, cfg: GameConfig): StockBase[] {
+  const bases = loadStockDir(root, cfg.stockDirRel);
+  const gameRoot = join(root, cfg.gameRootRel);
+  if (!existsSync(gameRoot)) return bases;
+  // Only folders that actually hold a neversink/ stock set; stray files and
+  // patch folders without stock are skipped by the existsSync.
+  const others = readdirSync(gameRoot)
+    .filter((patch) => existsSync(join(gameRoot, patch, 'neversink')))
+    .sort(byPatchDesc)
+    .map((patch) => join(cfg.gameRootRel, patch, 'neversink'))
+    .filter((rel) => rel !== cfg.stockDirRel);
+  for (const rel of others) bases.push(...loadStockDir(root, rel));
+  return bases;
 }
 
 const isGame = (v: string): v is Game => v === 'poe1' || v === 'poe2';
@@ -1098,7 +1213,8 @@ export function main(opts: CliOptions): CliResult {
     stockBases: loadStockBases(opts.root, cfg),
     soundFiles,
     soundDir: cfg.soundDirRel,
-    stockDirLabel: cfg.stockDirRel,
+    // Every <game>/<patch>/neversink/ is searched, so the guidance names them all.
+    stockDirLabel: join(cfg.gameRootRel, '<patch>', 'neversink'),
   });
 
   return { output: mismatch + renderReport(report, all), exitCode: exitCodeFor(report) };
