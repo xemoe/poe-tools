@@ -989,7 +989,8 @@
 
   // src/engine/parser.ts
   var CONDITIONS = /* @__PURE__ */ new Set([
-    // Shared + PoE2
+    // Shared + PoE2 (re-verified against all 7 stock NeverSink 1.0.0a tiers for
+    // PoE2 1.0: 0 unparsed lines, no keyword 0.10.3 did not already use)
     "AlwaysShow",
     "AnyEnchantment",
     "AreaLevel",

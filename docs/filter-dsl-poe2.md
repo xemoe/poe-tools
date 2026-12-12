@@ -43,6 +43,14 @@ UnidentifiedItemTier  WaystoneTier  Width
 
 Do not assume a closed 10-keyword set.
 
+## PoE2 1.0 (NeverSink 1.0.0a)
+
+The 1.0.0a stock tiers in `poe2/1.0/neversink/` use **no condition or action keyword that 0.10.3 did not already use** (all 7 tiers parse with 0 unparsed lines). What changed is item data:
+
+- **`Class "Shields"` is gone.** 1.0 splits it into `"Crest Shields"`, `"Tower Shields"` and `"Targes"`. Any rule (or hand edit) gated on `Class == "Shields"` matches nothing in 1.0 — re-target it, on FilterBlade where possible.
+- New classes: `"One Hand Swords"`, `"Two Hand Swords"`, `"Daggers"`, `"Traps"`, `"Coin"`, `"Wombgifts"`, plus a `Xeno` tier list for new-league items.
+- 547 blocks per tier (0.10.3: 511). Line numbers quoted elsewhere in this file are 0.10.3's (`POE2_0_0_5.filter`) — re-derive them for a 1.0 file.
+
 ## Operators and quoting — load-bearing
 
 - **`BaseType ==` is EXACT; bare `BaseType` is SUBSTRING**, and the substring form is used deliberately (131 `==` vs 49 bare; `Class ==` 178 vs 1 bare at L4113).

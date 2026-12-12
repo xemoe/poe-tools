@@ -22,6 +22,8 @@ Nothing in this repo ever writes to a `.filter`. FilterBlade regenerates those f
 
 One folder per game patch (`poe2/0.5/`, `poe1/3.29/`, later ones alongside). Work in the newest one. Each folder also carries `neversink/` — that game's 7 stock tiers, unmodified, the reference data the update report diffs against.
 
+**PoE2 1.0** — `poe2/1.0/neversink/` holds NeverSink's 7 stock tiers for PoE2 1.0 (filter VERSION `1.0.0a`), staged ahead of the deliverable. The tools already read 1.0 filters (every line parses; compare and economy review work), and `npm run update` diffs a 1.0 export against the 1.0 stock. `poe2/1.0/` gets its own `POE2_1_0.filter` once you download your customized 1.0 filter from FilterBlade.
+
 **The patch folders are staging.** The games load from `…\My Games\Path of Exile 2\` and `…\My Games\Path of Exile\` respectively. Editing the repo has zero in-game effect until you copy the file there.
 
 ### Deploy
@@ -95,6 +97,8 @@ NEVERSINK'S CHANGES     = current vs export, minus yours
 
 It compares one *facet* at a time — presence, Show/Hide, enabled, style, sound, visuals, conditions — so it can say "your custom sound on this rule is gone, but your Show→Hide flip survived" instead of collapsing both into a useless "this rule changed".
 
+Each side is diffed against the stock of **its own NeverSink release**: every `<game>/<patch>/neversink/` folder is searched, and a filter whose `# VERSION:` is `1.0.0a.<build>` gets the `1.0.0a` stock while a `0.10.3.<build>` one gets `0.10.3`. That is what makes a cross-release update (0.10.3 → 1.0.0a) honest — one shared stock would bill every new 1.0 rule to you as a "customization". When no folder holds the export's release, the report prints a `STOCK VERSION MISMATCH` warning instead of pretending.
+
 It does not guess. The stock bases are a fixed NeverSink version while exports carry a build stamp, so "differs from stock" also picks up NeverSink's own economy re-tiering. The report attributes only the facets re-tiering provably cannot produce, and refuses to attribute condition deltas at all — those land in an `UNATTRIBUTABLE` section that says so plainly.
 
 (Since the PoE1 filter is still pristine stock, its report currently derives zero customizations — the first real FilterBlade export will show everything as NEW and nothing AT RISK.)
@@ -126,6 +130,9 @@ poe2/0.5/
   ReadMe.txt               authoritative sound manifest (7 mp3s)
   *.mp3                    alert sounds
   neversink/               the 7 stock NeverSink PoE2 tiers — reference data (LF, as upstream)
+poe2/1.0/
+  neversink/               NeverSink 1.0.0a stock tiers for PoE2 1.0 (LF, as upstream) — staged;
+                           the deliverable stays in poe2/0.5/ until its 1.0 FilterBlade export lands
 poe1/3.29/
   POE1_3_29.filter         the PoE1 filter (stock copy, pre-FilterBlade)
   ReadMe.txt               deploy notes; no sounds needed yet

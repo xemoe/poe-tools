@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   analyze, deriveCustomizations, exitCodeFor, findStock, GAME_CONFIGS, main, normalizeTier,
-  renderReport, soundIntegrity,
+  renderReport, soundIntegrity, stockVersionMatches,
 } from '../../src/cli/update';
 import type { AnalyzeInput, StockBase } from '../../src/cli/update';
 import { parseFilter } from '../../src/engine/parser';
@@ -97,6 +97,92 @@ describe('tier detection', () => {
     expect(findStock('5-UBER-STRICT', STOCK_BASES)?.name).toBe('stock-5.filter');
     expect(findStock('4-VERY-STRICT', STOCK_BASES)).toBeNull();
     expect(findStock(null, STOCK_BASES)).toBeNull();
+  });
+});
+
+describe('cross-version updates -- each side gets the stock of ITS OWN release', () => {
+  // NeverSink 1.0.0a vs 0.10.3, in miniature: 1.0 re-sizes the t2 currency rule
+  // and adds a brand-new tier list. Neither change is the user's.
+  const STOCK_1_0_RULES: Rule[] = [
+    STOCK_RULES[0]!,
+    { ...STOCK_RULES[1]!, actions: ['SetFontSize 42'] },
+    ...STOCK_RULES.slice(2),
+    { kind: 'Show', type: 'xeno', tier: 't1', conditions: ['BaseType == "Some New League Item"'], actions: ['SetFontSize 45'] },
+  ];
+  const MULTI_VERSION: StockBase[] = [
+    // Primary folder first (poe2/0.5), exactly as loadStockBases orders them.
+    { name: 'stock-5.filter', tier: '5-UBER-STRICT', version: '0.10.3', dir: 'poe2/0.5/neversink', text: STOCK_TEXT },
+    {
+      name: 'stock-5.filter', tier: '5-UBER-STRICT', version: '1.0.0a', dir: 'poe2/1.0/neversink',
+      text: filter('5-UBER-STRICT', STOCK_1_0_RULES, '1.0.0a'),
+    },
+  ];
+  const MY_SOUND = 'CustomAlertSound "3uniques.mp3" 300';
+  const withMySound = (rules: Rule[]): Rule[] =>
+    rules.map((r, i) => (i === 0 ? { ...r, actions: [...(r.actions ?? []), MY_SOUND] } : r));
+
+  it('a FilterBlade build stamp descends from its release; a different release does not', () => {
+    expect(stockVersionMatches('0.10.3.2026.191.1', '0.10.3')).toBe(true);
+    expect(stockVersionMatches('1.0.0a', '1.0.0a')).toBe(true);
+    expect(stockVersionMatches('1.0.0a.2026.346.1', '1.0.0A')).toBe(true);
+    expect(stockVersionMatches('1.0.0a', '1.0.0')).toBe(false); // letter suffix = another release
+    expect(stockVersionMatches('0.10.30', '0.10.3')).toBe(false); // dot-bounded, not a raw prefix
+    expect(stockVersionMatches(null, '0.10.3')).toBe(false);
+  });
+
+  it('findStock picks the version-matched stock across folders, and falls back to the primary', () => {
+    expect(findStock('5-UBER-STRICT', MULTI_VERSION, '1.0.0a.2026.346.1')?.dir).toBe('poe2/1.0/neversink');
+    expect(findStock('5-UBER-STRICT', MULTI_VERSION, '0.10.3.2026.191.1')?.dir).toBe('poe2/0.5/neversink');
+    // No stock of that release anywhere: the primary folder's tier match, not null.
+    expect(findStock('5-UBER-STRICT', MULTI_VERSION, '2.0.0')?.dir).toBe('poe2/0.5/neversink');
+    expect(findStock('5-UBER-STRICT', MULTI_VERSION)?.dir).toBe('poe2/0.5/neversink');
+    // Still never a near-neighbour tier.
+    expect(findStock('3-STRICT', MULTI_VERSION, '1.0.0a')).toBeNull();
+  });
+
+  it('0.10.3 -> 1.0.0a: your carried-over sound SURVIVES, and none of 1.0 is billed to you', () => {
+    const current = filter('5-UBER-STRICT', withMySound(STOCK_RULES), '0.10.3.2026.191.1');
+    const exported = filter('5-UBER-STRICT', withMySound(STOCK_1_0_RULES), '1.0.0a.2026.346.1');
+    const r = analyze(input(current, exported, { stockBases: MULTI_VERSION }));
+
+    expect(r.threeWay).toBe(true);
+    expect(r.stockOld?.version).toBe('0.10.3');
+    expect(r.stockNew?.version).toBe('1.0.0a');
+    expect(r.stockOldVersionMismatch).toBe(false);
+    expect(r.stockNewVersionMismatch).toBe(false);
+    expect(r.atRisk).toEqual([]);
+    // Exactly the user's one facet on BOTH sides -- not 1.0's new tier list,
+    // not its re-sized t2 rule.
+    expect(r.newCustom.map((d) => `${d.key} ${d.facet}`)).toEqual(['currency|t1 sound']);
+    expect(r.oldCustom.map((d) => `${d.key} ${d.facet}`)).toEqual(['currency|t1 sound']);
+    expect(exitCodeFor(r)).toBe(0);
+
+    const text = renderReport(r, false);
+    expect(text).toContain('poe2/1.0/neversink/stock-5.filter (VERSION 1.0.0a)');
+    expect(text).not.toContain('STOCK VERSION MISMATCH');
+  });
+
+  it('with only the OLD release on disk, the report says so instead of pretending', () => {
+    const current = filter('5-UBER-STRICT', withMySound(STOCK_RULES), '0.10.3.2026.191.1');
+    const exported = filter('5-UBER-STRICT', withMySound(STOCK_1_0_RULES), '1.0.0a.2026.346.1');
+    const r = analyze(input(current, exported, { stockBases: [MULTI_VERSION[0]!] }));
+
+    expect(r.stockOldVersionMismatch).toBe(false);
+    expect(r.stockNewVersionMismatch).toBe(true);
+    // The very failure the per-version lookup exists to prevent: 1.0's own rules
+    // land in the export's "customizations".
+    expect(r.newCustom.length).toBeGreaterThan(1);
+    const text = renderReport(r, false);
+    expect(text).toContain('STOCK VERSION MISMATCH');
+    expect(text).toContain('The export is VERSION 1.0.0a.2026.346.1, but the only stock for its tier is VERSION 0.10.3.');
+  });
+
+  it('stock bases with no version (older callers) behave exactly as before', () => {
+    const current = filter('5-UBER-STRICT', STOCK_RULES, '0.10.3.2026.191.1');
+    const r = analyze(input(current, current));
+    expect(r.stockOldVersionMismatch).toBe(false);
+    expect(r.stockNewVersionMismatch).toBe(false);
+    expect(r.stockOld?.name).toBe('stock-5.filter');
   });
 });
 
@@ -437,6 +523,10 @@ describe('game configs', () => {
     expect(GAME_CONFIGS.poe1.currentRel).toContain('poe1');
     expect(GAME_CONFIGS.poe2.stockDirRel).toContain('neversink');
     expect(GAME_CONFIGS.poe1.stockDirRel).toContain('neversink');
+    // The primary stock folder lives under the game root that is scanned for
+    // every other release's stock.
+    expect(GAME_CONFIGS.poe2.stockDirRel.startsWith(GAME_CONFIGS.poe2.gameRootRel)).toBe(true);
+    expect(GAME_CONFIGS.poe1.stockDirRel.startsWith(GAME_CONFIGS.poe1.gameRootRel)).toBe(true);
     // Sounds resolve relative to the loaded .filter -- each soundDir is the
     // folder its game's current filter sits in.
     expect(GAME_CONFIGS.poe2.currentRel.startsWith(GAME_CONFIGS.poe2.soundDirRel)).toBe(true);
