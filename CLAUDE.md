@@ -39,6 +39,7 @@ are in `docs/local-customizations-poe2.md`.
 
 | Path | Role |
 |------|------|
+| `custom-sounds/` | The user's own alert mp3s, named by NeverSink sound id (`1maybevaluable` … `6veryvaluable`). This is the source set: copy from here into any patch folder whose filter references them (as `poe2/1.0/` does). Keep it, and never delete or rename these files. |
 | `tools/filter-compare.html` | Compare two filters (either game; auto-detects, warns cross-game). Double-click. Thin shell: theme bootstrap + `#root` + the two script tags. |
 | `tools/economy-review.html` | Evaluate ONE filter (either game) against that game's poe.ninja price snapshot; data table of verdicts + values. Double-click. Loads engine → the two `economy.<game>.js` data files → `economy.bundle.js`, in that order. |
 | `tools/tests.html` | Smoke test of the *shipped engine bundle* in a real browser. One acceptance section per game. Not the suite. |
