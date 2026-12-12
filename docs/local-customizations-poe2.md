@@ -56,7 +56,7 @@ All 6 mp3s sit in `poe2/1.0/`, copied from `custom-sounds/` at the repo root. Th
 
 ## `poe2/1.0/POE2_1_0_fubgun-early.custom.filter` — fubgun's early preset with custom sounds
 
-Made locally on 2026-12-12 at the user's request from `poe2/1.0/POE2_1_0_fubgun-early.filter`. That source is a FilterBlade export of fubgun's "early" preset: NeverSink `# VERSION: 1.0.0a.2026.346.5`, `# TYPE: 2-SEMI-STRICT`, 549 blocks. The user supplied it, and it is untracked as of this writing. Neither file is the PoE2 deliverable, and no config or golden reads them.
+Made locally on 2026-12-12 at the user's request from `poe2/1.0/POE2_1_0_fubgun-early.filter`. That source is a FilterBlade export of fubgun's "early" preset: NeverSink `# VERSION: 1.0.0a.2026.346.5`, `# TYPE: 2-SEMI-STRICT`, 549 blocks. The user supplied it, and it is committed alongside, unmodified. Neither file is the PoE2 deliverable, and no config or golden reads them.
 
 ### Built-in alert sounds → custom mp3s
 - **Change:** the same in-place swap as `POE2_1_0_REGULAR.filter`, using the same 1:1 id → file mapping. It covers all 232 `PlayAlertSound` lines: 215 active and 17 inside disabled blocks. Active refs:
@@ -74,3 +74,7 @@ Made locally on 2026-12-12 at the user's request from `poe2/1.0/POE2_1_0_fubgun-
 - **Sounds that stay silent:** fubgun removed the alert from `currency|d` and `ut->magic|anyremaining5gear`. This swap adds no sound where the source has none.
 - **Regenerate** (for a new fubgun export): the source is already CRLF, so the line ending must be captured rather than appended. Git Bash's `sed` strips CRs unless it is given `-b`. One rule per id: `` sed -b -E 's/^(#?\t?)PlayAlertSound <id> ([0-9]+)(\r?)$/\1CustomAlertSound "<file>" \2\3/' ``. First check that every sound line matches `^#?\t?PlayAlertSound [1-6] [0-9]+\r$`, and afterwards that the CR count equals the line count.
 - **Sound bundle:** the same six mp3s already in `poe2/1.0/` (see the REGULAR section above).
+
+## `poe2/1.0/POE2_1_0_fubgun-mapping.filter` — fubgun's mapping preset, as supplied
+
+Committed unmodified on 2026-12-12 at the user's request. It is a FilterBlade export of fubgun's mapping preset: `# VERSION: 0.10.4`, `# TYPE: 4-VERY STRICT`, 5256 lines, CRLF, built-in `PlayAlertSound` only (151 lines). **The version predates the folder:** 0.10.4 is a pre-1.0 NeverSink release, not the 1.0.0a stock in `poe2/1.0/neversink/`. That stock is the wrong base to diff it against, and `npm run update` would report `STOCK VERSION MISMATCH` for it. It has no custom-sound variant, it is not the deliverable, and no config or golden reads it.
