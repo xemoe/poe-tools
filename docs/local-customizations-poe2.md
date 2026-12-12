@@ -77,4 +77,12 @@ Made locally on 2026-12-12 at the user's request from `poe2/1.0/POE2_1_0_fubgun-
 
 ## `poe2/1.0/POE2_1_0_fubgun-mapping.filter` — fubgun's mapping preset, as supplied
 
-Committed unmodified on 2026-12-12 at the user's request. It is a FilterBlade export of fubgun's mapping preset: `# VERSION: 0.10.4`, `# TYPE: 4-VERY STRICT`, 5256 lines, CRLF, built-in `PlayAlertSound` only (151 lines). **The version predates the folder:** 0.10.4 is a pre-1.0 NeverSink release, not the 1.0.0a stock in `poe2/1.0/neversink/`. That stock is the wrong base to diff it against, and `npm run update` would report `STOCK VERSION MISMATCH` for it. It has no custom-sound variant, it is not the deliverable, and no config or golden reads it.
+Committed unmodified on 2026-12-12 at the user's request. It is a FilterBlade export of fubgun's mapping preset: `# VERSION: 0.10.4`, `# TYPE: 4-VERY STRICT`, 5256 lines, CRLF, built-in `PlayAlertSound` only (151 lines). **The version predates the folder:** 0.10.4 is a pre-1.0 NeverSink release, not the 1.0.0a stock in `poe2/1.0/neversink/`. That stock is the wrong base to diff it against, and `npm run update` would report `STOCK VERSION MISMATCH` for it. Its custom-sound variant is below. It is not the deliverable, and no config or golden reads it.
+
+## `poe2/1.0/POE2_1_0_fubgun-mapping.custom.filter` — fubgun's mapping preset with custom sounds
+
+Made locally on 2026-12-12 at the user's request from `poe2/1.0/POE2_1_0_fubgun-mapping.filter`. The base is still NeverSink 0.10.4, which predates 1.0 (see above). It is not the deliverable, and no config or golden reads it.
+
+- **Change:** the same in-place swap and id → file mapping as `POE2_1_0_fubgun-early.custom.filter`. It covers all 151 `PlayAlertSound` lines: 137 active and 14 inside disabled blocks. Active refs: `1maybevaluable` 18, `2currency` 39 (2 of them at volume 100), `3uniques` 53, `4maps` 5, `5highmaps` 4, `6veryvaluable` 18. 13 of the lines sit at column 0 and stay there. Nothing else differs: the engine parses both files to the same 518 blocks, and a plain `diff` of the two CRLF files shows exactly 151 changed lines, all sound lines.
+- **Regenerate:** use the same `sed -b` recipe as the early custom filter.
+- **Sound bundle:** the same six mp3s already in `poe2/1.0/`.
