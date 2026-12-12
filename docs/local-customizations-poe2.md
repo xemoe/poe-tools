@@ -28,3 +28,28 @@ Two things that look like local edits but are **not** — do not "fix" them:
 All 7 referenced mp3s are present in `poe2/0.5/`; it deploys cleanly to a fresh machine. `1maybevaluable.mp3`, `2currency.mp3`, and `6veryvaluable.mp3` were restored from the game folder after they were found missing.
 
 The 7 unreferenced mp3s in `poe2/0.5/` (`sound2_rag`, `sound3`, `sound4`, `sound5`, `sound7`, `sound8`, `Voiceline_Little_Princess_JP_072`) are unused by this filter but **`sound3/4/7/8` are used by `oMySelf.filter` in the game folder** — do not delete them.
+
+## `poe2/1.0/POE2_1_0_REGULAR.filter` — stock 1-REGULAR with custom sounds
+
+Not a FilterBlade export. It is NeverSink 1.0.0a stock `1-REGULAR` with only the alert sounds changed, made locally on 2026-12-12 at the user's request. It is **not** the PoE2 deliverable that `GAME_CONFIGS.poe2` and the goldens read (that is still `poe2/0.5/POE2_0_0_5.filter`, until the user's own FilterBlade 1.0 export lands as `poe2/1.0/POE2_1_0.filter`).
+
+### Built-in alert sounds → custom mp3s
+- **Where:** every `PlayAlertSound` line in the stock file: 234 in total, 218 active and 16 inside disabled `#Show` blocks.
+- **Change:** each `PlayAlertSound <id> <vol>` was replaced on its own line with `CustomAlertSound "<file>" <vol>`, keeping the tab, any `#` prefix and the volume. The mapping is 1:1 by number:
+
+  | id | file | active refs |
+  |----|------|-------------|
+  | 1 | `1maybevaluable.mp3` | 22 |
+  | 2 | `2currency.mp3` | 67 (2 of them at volume 100) |
+  | 3 | `3uniques.mp3` | 95 |
+  | 4 | `4maps.mp3` | 18 |
+  | 5 | `5highmaps.mp3` | 4 |
+  | 6 | `6veryvaluable.mp3` | 12 |
+
+  Nothing else differs from stock. The file is CRLF and the stock file is LF (it stays LF, byte-for-byte upstream), so compare with `diff <(tr -d '\r' < poe2/1.0/POE2_1_0_REGULAR.filter) "poe2/1.0/neversink/NeverSink's filter 2 - 1-REGULAR.filter"`. Expect exactly 234 changed lines, all sound lines.
+- **Why:** the user wanted their own sound files in place of the built-in alert sounds.
+- **FilterBlade equivalent:** set the six default sounds to these custom files on FilterBlade (`?game=Poe2`). FilterBlade then writes the `CustomAlertSound` line at column 0 as the last line of the block, not in place. Expect that layout difference when diffing a FilterBlade export against this file.
+- **Regenerate** (for a new NeverSink stock release): use the same in-place `sed` over the new stock `1-REGULAR`, one rule per id: `` s/^(#?\t)PlayAlertSound <id> ([0-9]+)$/\1CustomAlertSound "<file>" \2/ ``, then convert to CRLF. First check that every `PlayAlertSound` line in the new stock still matches `^#?\tPlayAlertSound [1-6] [0-9]+$`.
+
+### Its sound bundle
+All 6 mp3s sit in `poe2/1.0/`, copied from `custom-sounds/` at the repo root. They are byte-identical to the same-named files in the PoE2 game folder as of 2026-12-12. They are **not** the same audio as the same-named files in `poe2/0.5/`: only `4maps.mp3` matches. `1maybevaluable`, `2currency` and `5highmaps` are three copies of one sound.

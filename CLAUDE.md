@@ -23,12 +23,17 @@ One folder per game patch (`poe2/0.5/`, `poe1/3.29`, later ones alongside). Work
 newest; never edit an older one. The patch folders are **staging** — editing them has
 **zero** in-game effect until copied to the game folder above.
 
-**`poe2/1.0/` is stock-only for now**: its `neversink/` holds NeverSink 1.0.0a (PoE2 1.0)
-byte-for-byte, but there is no deliverable there yet. The PoE2 deliverable stays
+**`poe2/1.0/` has no FilterBlade deliverable yet**: its `neversink/` holds NeverSink 1.0.0a
+(PoE2 1.0) byte-for-byte. The PoE2 deliverable stays
 `poe2/0.5/POE2_0_0_5.filter` until the user's own FilterBlade 1.0 export is dropped in as
 `poe2/1.0/POE2_1_0.filter` (then move `GAME_CONFIGS.poe2` in `src/cli/update.ts` and the
 goldens' `REAL_FILTER_PATH` with it — `tests/cli/update-repo-layout.test.ts` fails until
 both point at the same existing file, for either game). Never fabricate that file from stock.
+Alongside it, at the user's request, sits `poe2/1.0/POE2_1_0_REGULAR.filter`: stock
+`1-REGULAR` with only its 234 `PlayAlertSound` lines swapped in place for `CustomAlertSound`
+(ids 1–6 → the six numbered mp3s in the same folder). It is deployable but is **not** the
+deliverable, and no config or golden reads it. Its mapping, diff check and regeneration recipe
+are in `docs/local-customizations-poe2.md`.
 
 ## Shared layout
 
