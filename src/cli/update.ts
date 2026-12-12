@@ -82,10 +82,12 @@ export const GAME_CONFIGS: Record<Game, GameConfig> = {
   poe1: {
     game: 'poe1',
     label: 'Path of Exile',
-    currentRel: join('poe1', '3.25', 'POE1_3_25.filter'),
-    stockDirRel: join('poe1', '3.25', 'neversink'),
+    // Moves with the goldens' POE1_FILTER_PATH (tests/engine/helpers.ts); the
+    // repo-layout test fails if the two drift or a configured path disappears.
+    currentRel: join('poe1', '3.29', 'POE1_3_29.filter'),
+    stockDirRel: join('poe1', '3.29', 'neversink'),
     gameRootRel: 'poe1',
-    soundDirRel: join('poe1', '3.25'),
+    soundDirRel: join('poe1', '3.29'),
   },
 };
 
