@@ -53,3 +53,24 @@ Not a FilterBlade export. It is NeverSink 1.0.0a stock `1-REGULAR` with only the
 
 ### Its sound bundle
 All 6 mp3s sit in `poe2/1.0/`, copied from `custom-sounds/` at the repo root. They are byte-identical to the same-named files in the PoE2 game folder as of 2026-12-12. They are **not** the same audio as the same-named files in `poe2/0.5/`: only `4maps.mp3` matches. `1maybevaluable`, `2currency` and `5highmaps` are three copies of one sound.
+
+## `poe2/1.0/POE2_1_0_fubgun-early.custom.filter` — fubgun's early preset with custom sounds
+
+Made locally on 2026-12-12 at the user's request from `poe2/1.0/POE2_1_0_fubgun-early.filter`. That source is a FilterBlade export of fubgun's "early" preset: NeverSink `# VERSION: 1.0.0a.2026.346.5`, `# TYPE: 2-SEMI-STRICT`, 549 blocks. The user supplied it, and it is untracked as of this writing. Neither file is the PoE2 deliverable, and no config or golden reads them.
+
+### Built-in alert sounds → custom mp3s
+- **Change:** the same in-place swap as `POE2_1_0_REGULAR.filter`, using the same 1:1 id → file mapping. It covers all 232 `PlayAlertSound` lines: 215 active and 17 inside disabled blocks. Active refs:
+
+  | id | file | active refs |
+  |----|------|-------------|
+  | 1 | `1maybevaluable.mp3` | 22 |
+  | 2 | `2currency.mp3` | 66 (2 of them at volume 100) |
+  | 3 | `3uniques.mp3` | 93 |
+  | 4 | `4maps.mp3` | 18 |
+  | 5 | `5highmaps.mp3` | 4 |
+  | 6 | `6veryvaluable.mp3` | 12 |
+
+  35 of the lines (6 for id 2, 29 for id 3) sit at **column 0** in fubgun's export. These are FilterBlade's layout, and they belong to the block above. They stay at column 0. Nothing else differs, and the engine parses both files to the same 549 blocks. Both files are CRLF, so a plain `diff poe2/1.0/POE2_1_0_fubgun-early.filter poe2/1.0/POE2_1_0_fubgun-early.custom.filter` should show exactly 232 changed lines, all sound lines.
+- **Sounds that stay silent:** fubgun removed the alert from `currency|d` and `ut->magic|anyremaining5gear`. This swap adds no sound where the source has none.
+- **Regenerate** (for a new fubgun export): the source is already CRLF, so the line ending must be captured rather than appended. Git Bash's `sed` strips CRs unless it is given `-b`. One rule per id: `` sed -b -E 's/^(#?\t?)PlayAlertSound <id> ([0-9]+)(\r?)$/\1CustomAlertSound "<file>" \2\3/' ``. First check that every sound line matches `^#?\t?PlayAlertSound [1-6] [0-9]+\r$`, and afterwards that the CR count equals the line count.
+- **Sound bundle:** the same six mp3s already in `poe2/1.0/` (see the REGULAR section above).
