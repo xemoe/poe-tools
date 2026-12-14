@@ -86,3 +86,15 @@ Made locally on 2026-12-12 at the user's request from `poe2/1.0/POE2_1_0_fubgun-
 - **Change:** the same in-place swap and id → file mapping as `POE2_1_0_fubgun-early.custom.filter`. It covers all 151 `PlayAlertSound` lines: 137 active and 14 inside disabled blocks. Active refs: `1maybevaluable` 18, `2currency` 39 (2 of them at volume 100), `3uniques` 53, `4maps` 5, `5highmaps` 4, `6veryvaluable` 18. 13 of the lines sit at column 0 and stay there. Nothing else differs: the engine parses both files to the same 518 blocks, and a plain `diff` of the two CRLF files shows exactly 151 changed lines, all sound lines.
 - **Regenerate:** use the same `sed -b` recipe as the early custom filter.
 - **Sound bundle:** the same six mp3s already in `poe2/1.0/`.
+
+## `poe2/1.0/POE2_1_0_fubgun-endgame.filter` — fubgun's endgame preset, as supplied
+
+The user supplied it on 2026-12-14 and it is committed unmodified. It is a FilterBlade export of fubgun's endgame preset: `# VERSION: 1.0.0a`, `# TYPE: 4-VERY STRICT`, 5599 lines, CRLF, no BOM. It uses built-in `PlayAlertSound` only (181 lines). Its version matches the 1.0.0a stock in `poe2/1.0/neversink/`. It is not the deliverable, and no config or golden reads it. Its custom-sound variant is described below.
+
+## `poe2/1.0/POE2_1_0_fubgun-endgame.custom.filter` — fubgun's endgame preset with custom sounds
+
+Made locally on 2026-12-14 at the user's request from `poe2/1.0/POE2_1_0_fubgun-endgame.filter`. It is not the deliverable, and no config or golden reads it.
+
+- **Change:** the same in-place swap and id → file mapping as `POE2_1_0_fubgun-early.custom.filter`. It covers all 181 `PlayAlertSound` lines: 158 active and 23 inside disabled blocks. Active refs: `1maybevaluable` 19, `2currency` 46 (2 of them at volume 100), `3uniques` 67, `4maps` 5, `5highmaps` 4, `6veryvaluable` 17. 30 of the active lines (3 for id 1, 7 for id 2, 14 for id 3, 6 for id 6) sit at column 0, and so does one disabled line (`#CustomAlertSound "3uniques.mp3" 300`, `uniques->earlyleague`). They stay at column 0. Nothing else differs. The engine parses both files to the same 554 blocks with identical conditions, and a plain `diff` of the two CRLF files shows exactly 181 changed lines, all of them sound lines.
+- **Regenerate:** use the same `sed -b` recipe as the early custom filter.
+- **Sound bundle:** the same six mp3s already in `poe2/1.0/`.
