@@ -43,12 +43,13 @@ UnidentifiedItemTier  WaystoneTier  Width
 
 Do not assume a closed 10-keyword set.
 
-## PoE2 1.0 (NeverSink 1.0.0a)
+## PoE2 1.0 (NeverSink 1.0.0a → 1.0.1a)
 
-The 1.0.0a stock tiers in `poe2/1.0/neversink/` use **no condition or action keyword that 0.10.3 did not already use** (all 7 tiers parse with 0 unparsed lines). What changed is item data:
+The stock tiers in `poe2/1.0/neversink/` (1.0.1a since 2026-12-17, 1.0.0a before) use **no condition or action keyword that 0.10.3 did not already use** (all 7 tiers of both releases parse with 0 unparsed lines). What changed is item data:
 
 - **`Class "Shields"` is gone.** 1.0 splits it into `"Crest Shields"`, `"Tower Shields"` and `"Targes"`. Any rule (or hand edit) gated on `Class == "Shields"` matches nothing in 1.0 — re-target it, on FilterBlade where possible.
 - New classes: `"One Hand Swords"`, `"Two Hand Swords"`, `"Daggers"`, `"Traps"`, `"Coin"`, `"Wombgifts"`, plus a `Xeno` tier list for new-league items.
+- **1.0.1a renames currencies:** `Crimson Copper` / `Crimson Leather` / `Crimson Silver` are gone and `Sanguar Oil` / `Sanguar Resin` / `Sanguar Thread` appear (`Crimson Iron` stays). A `BaseType ==` on an old name matches nothing — and note `"Crimson Amulet"` is an unrelated amulet base, so do not bulk-replace `Crimson`.
 - 547 blocks per tier (0.10.3: 511). Line numbers quoted elsewhere in this file are 0.10.3's (`POE2_0_0_5.filter`) — re-derive them for a 1.0 file.
 
 ## Operators and quoting — load-bearing

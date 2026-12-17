@@ -17,9 +17,9 @@
 // IT NEVER WRITES TO A .filter. Report only; deployment stays a human action.
 //
 // EACH SIDE GETS THE STOCK OF ITS OWN VERSION. Every `<game>/<patch>/neversink/`
-// folder holds one NeverSink release (poe2/0.5 = 0.10.3, poe2/1.0 = 1.0.0a). A
-// cross-version update (0.10.3 export -> 1.0.0a export) must diff the current
-// filter against 0.10.3 stock and the export against 1.0.0a stock -- one shared
+// folder holds one NeverSink release (poe2/0.5 = 0.10.3, poe2/1.0 = 1.0.1a). A
+// cross-version update (0.10.3 export -> 1.0.1a export) must diff the current
+// filter against 0.10.3 stock and the export against 1.0.1a stock -- one shared
 // stock would bill every 1.0 rule to the user as a "customization". When no
 // stock of the filter's version exists, the tier match from the primary folder
 // is used and the report SAYS the versions differ; it never pretends they match.
@@ -73,7 +73,7 @@ export const GAME_CONFIGS: Record<Game, GameConfig> = {
     game: 'poe2',
     label: 'Path of Exile 2',
     // The deliverable stays on 0.5 until the user's own FilterBlade export of
-    // NeverSink 1.0.0a replaces it; poe2/1.0/neversink is found via gameRootRel.
+    // NeverSink 1.0 replaces it; poe2/1.0/neversink is found via gameRootRel.
     currentRel: join('poe2', '0.5', 'POE2_0_0_5.filter'),
     stockDirRel: join('poe2', '0.5', 'neversink'),
     gameRootRel: 'poe2',

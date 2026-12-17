@@ -22,7 +22,7 @@ Nothing in this repo ever writes to a `.filter`. FilterBlade regenerates those f
 
 One folder per game patch (`poe2/0.5/`, `poe1/3.29/`, later ones alongside). Work in the newest one. Each folder also carries `neversink/` — that game's 7 stock tiers, unmodified, the reference data the update report diffs against.
 
-**PoE2 1.0** — `poe2/1.0/neversink/` holds NeverSink's 7 stock tiers for PoE2 1.0 (filter VERSION `1.0.0a`), staged ahead of the deliverable. The tools already read 1.0 filters (every line parses; compare and economy review work), and `npm run update` diffs a 1.0 export against the 1.0 stock. `poe2/1.0/` gets its own `POE2_1_0.filter` once you download your customized 1.0 filter from FilterBlade.
+**PoE2 1.0** — `poe2/1.0/neversink/` holds NeverSink's 7 stock tiers for PoE2 1.0 (filter VERSION `1.0.1a`), staged ahead of the deliverable. The tools already read 1.0 filters (every line parses; compare and economy review work), and `npm run update` diffs a 1.0 export against the 1.0 stock. `poe2/1.0/` gets its own `POE2_1_0.filter` once you download your customized 1.0 filter from FilterBlade.
 
 **The patch folders are staging.** The games load from `…\My Games\Path of Exile 2\` and `…\My Games\Path of Exile\` respectively. Editing the repo has zero in-game effect until you copy the file there.
 
@@ -131,7 +131,7 @@ poe2/0.5/
   *.mp3                    alert sounds
   neversink/               the 7 stock NeverSink PoE2 tiers — reference data (LF, as upstream)
 poe2/1.0/
-  neversink/               NeverSink 1.0.0a stock tiers for PoE2 1.0 (LF, as upstream) — staged;
+  neversink/               NeverSink 1.0.1a stock tiers for PoE2 1.0 (LF, as upstream) — staged;
                            the deliverable stays in poe2/0.5/ until its 1.0 FilterBlade export lands
 poe1/3.29/
   POE1_3_29.filter         the PoE1 filter (stock copy, pre-FilterBlade)
