@@ -29,12 +29,12 @@ newest; never edit an older one. The patch folders are **staging** — editing t
 `poe2/1.0/POE2_1_0.filter` (then move `GAME_CONFIGS.poe2` in `src/cli/update.ts` and the
 goldens' `REAL_FILTER_PATH` with it — `tests/cli/update-repo-layout.test.ts` fails until
 both point at the same existing file, for either game). Never fabricate that file from stock.
-Alongside it, at the user's request, sit five stock tiers with custom sounds:
-`poe2/1.0/POE2_1_0_REGULAR.filter`, `…_SEMI-STRICT`, `…_STRICT`, `…_VERY-STRICT` and
-`…_UBER-STRICT` (from stock `1-REGULAR` … `5-UBER-STRICT`). Each has only its `PlayAlertSound`
-lines swapped in place for `CustomAlertSound` (ids 1–6 → the six numbered mp3s in the same
-folder). They are deployable but are **not** the deliverable, and no config or golden reads
-them. Re-import new stock → regenerate all five. Their mapping, diff check and regeneration
+Alongside it, at the user's request, sit six stock tiers with custom sounds:
+`poe2/1.0/POE2_1_0_REGULAR.filter`, `…_SEMI-STRICT`, `…_STRICT`, `…_VERY-STRICT`,
+`…_UBER-STRICT` and `…_UBER-PLUS-STRICT` (from stock `1-REGULAR` … `6-UBER-PLUS-STRICT`; no
+`0-SOFT`). Each has only its `PlayAlertSound` lines swapped in place for `CustomAlertSound`
+(ids 1–6 → the six numbered mp3s in the same folder). They are deployable but are **not** the
+deliverable, and no config or golden reads them. Re-import new stock → regenerate all six. Their mapping, diff check and regeneration
 recipe are in `docs/local-customizations-poe2.md`.
 
 ## Shared layout

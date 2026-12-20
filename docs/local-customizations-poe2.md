@@ -29,9 +29,9 @@ All 7 referenced mp3s are present in `poe2/0.5/`; it deploys cleanly to a fresh 
 
 The 7 unreferenced mp3s in `poe2/0.5/` (`sound2_rag`, `sound3`, `sound4`, `sound5`, `sound7`, `sound8`, `Voiceline_Little_Princess_JP_072`) are unused by this filter but **`sound3/4/7/8` are used by `oMySelf.filter` in the game folder** — do not delete them.
 
-## Stock tiers with custom sounds — `POE2_1_0_REGULAR` … `POE2_1_0_UBER-STRICT`
+## Stock tiers with custom sounds — `POE2_1_0_REGULAR` … `POE2_1_0_UBER-PLUS-STRICT`
 
-Five files in `poe2/1.0/`, one per stock tier. None is a FilterBlade export: each is a NeverSink stock tier from `poe2/1.0/neversink/` with only the alert sounds changed. They were made locally at the user's request. REGULAR was first made on 2026-12-12 from 1.0.0a. All five were then made on 2026-12-17 from **1.0.1a**. None is the PoE2 deliverable that `GAME_CONFIGS.poe2` and the goldens read. That is still `poe2/0.5/POE2_0_0_5.filter`, until the user's own FilterBlade 1.0 export lands as `poe2/1.0/POE2_1_0.filter`.
+Six files in `poe2/1.0/`, one per stock tier from `1-REGULAR` to `6-UBER-PLUS-STRICT`. There is no `0-SOFT` variant. None is a FilterBlade export: each is a NeverSink stock tier from `poe2/1.0/neversink/` with only the alert sounds changed. They were made locally at the user's request. REGULAR was first made on 2026-12-12 from 1.0.0a. REGULAR through UBER-STRICT were then made on 2026-12-17 from **1.0.1a**. UBER-PLUS-STRICT was added on 2026-12-20, also from 1.0.1a. None is the PoE2 deliverable that `GAME_CONFIGS.poe2` and the goldens read. That is still `poe2/0.5/POE2_0_0_5.filter`, until the user's own FilterBlade 1.0 export lands as `poe2/1.0/POE2_1_0.filter`.
 
 | file | made from stock | lines | sound lines (active + disabled) |
 |------|-----------------|-------|------|
@@ -40,26 +40,30 @@ Five files in `poe2/1.0/`, one per stock tier. None is a FilterBlade export: eac
 | `POE2_1_0_STRICT.filter` | `3-STRICT` | 5630 | 234 (218 + 16) |
 | `POE2_1_0_VERY-STRICT.filter` | `4-VERY-STRICT` | 5587 | 221 (205 + 16) |
 | `POE2_1_0_UBER-STRICT.filter` | `5-UBER-STRICT` | 5565 | 215 (191 + 24) |
+| `POE2_1_0_UBER-PLUS-STRICT.filter` | `6-UBER-PLUS-STRICT` | 5503 | 195 (155 + 40) |
 
 ### Built-in alert sounds → custom mp3s
 - **Where:** every `PlayAlertSound` line in the stock file. The counts are in the table above. Disabled lines sit inside disabled `#Show` blocks.
 - **Change:** each `PlayAlertSound <id> <vol>` was replaced on its own line with `CustomAlertSound "<file>" <vol>`. The tab, any `#` prefix and the volume are kept. The mapping is 1:1 by number. Active refs per file:
 
-  | id | file | REGULAR = SEMI-STRICT | STRICT | VERY-STRICT | UBER-STRICT |
-  |----|------|------|------|------|------|
-  | 1 | `1maybevaluable.mp3` | 23 | 23 | 23 | 23 |
-  | 2 | `2currency.mp3` | 67 | 67 | 67 | 60 |
-  | 3 | `3uniques.mp3` | 95 | 94 | 94 | 90 |
-  | 4 | `4maps.mp3` | 18 | 18 | 5 | 2 |
-  | 5 | `5highmaps.mp3` | 4 | 4 | 4 | 4 |
-  | 6 | `6veryvaluable.mp3` | 12 | 12 | 12 | 12 |
+  | id | file | REGULAR = SEMI-STRICT | STRICT | VERY-STRICT | UBER-STRICT | UBER-PLUS-STRICT |
+  |----|------|------|------|------|------|------|
+  | 1 | `1maybevaluable.mp3` | 23 | 23 | 23 | 23 | 23 |
+  | 2 | `2currency.mp3` | 67 | 67 | 67 | 60 | 39 |
+  | 3 | `3uniques.mp3` | 95 | 94 | 94 | 90 | 77 |
+  | 4 | `4maps.mp3` | 18 | 18 | 5 | 2 | 0 |
+  | 5 | `5highmaps.mp3` | 4 | 4 | 4 | 4 | 4 |
+  | 6 | `6veryvaluable.mp3` | 12 | 12 | 12 | 12 | 12 |
 
-  In every file, 2 of the `2currency.mp3` refs are at volume 100.
+  In every file, 2 of the `2currency.mp3` refs are at volume 100. UBER-PLUS-STRICT has no active `4maps.mp3` ref because its stock has no active `PlayAlertSound 4`. That is upstream's choice, not a missed swap.
 
   Nothing else differs from stock. The output is CRLF, while the stock file is LF (it stays LF, byte-for-byte upstream). Compare with `diff <(tr -d '\r' < poe2/1.0/POE2_1_0_STRICT.filter) "poe2/1.0/neversink/NeverSink's filter 2 - 3-STRICT.filter"`, and likewise for each tier. Expect exactly that tier's sound-line count of changed lines, all of them sound lines.
 - **Why:** the user wanted their own sound files in place of the built-in alert sounds.
 - **FilterBlade equivalent:** set the six default sounds to these custom files on FilterBlade (`?game=Poe2`). FilterBlade then writes the `CustomAlertSound` line at column 0 as the last line of the block, not in place. Expect that layout difference when diffing a FilterBlade export against these files.
-- **Regenerate** (for a new NeverSink stock release): import the new stock into `poe2/1.0/neversink/` first. Then run the same in-place `sed` over each tier, one rule per id: `` s/^(#?\t)PlayAlertSound <id> ([0-9]+)$/\1CustomAlertSound "<file>" \2/ ``. Convert the result to CRLF. Before you start, check that every `PlayAlertSound` line in the new stock still matches `^#?\tPlayAlertSound [1-6] [0-9]+$`. Git Bash's `sed` needs `-b` to keep the CRs it writes. Afterwards, check that the CR count equals the line count and that no `PlayAlertSound` is left. On 2026-12-17 the recipe was proven by rerunning it on 1.0.0a `1-REGULAR`: the output was byte-identical (same SHA-256) to the REGULAR file committed on 2026-12-12.
+- **Regenerate** (for a new NeverSink stock release): import the new stock into `poe2/1.0/neversink/` first. Then run the same in-place `sed` over each tier, one rule per id: `` s/^(#?\t)PlayAlertSound <id> ([0-9]+)$/\1CustomAlertSound "<file>" \2/ ``. Convert the result to CRLF. Before you start, check that every `PlayAlertSound` line in the new stock still matches `^#?\tPlayAlertSound [1-6] [0-9]+$`. Git Bash's `sed` needs `-b` to keep the CRs it writes. Afterwards, check that the CR count equals the line count and that no `PlayAlertSound` is left. On 2026-12-17 the recipe was proven by rerunning it on 1.0.0a `1-REGULAR`: the output was byte-identical (same SHA-256) to the REGULAR file committed on 2026-12-12. On 2026-12-20 it was proven again: rerun on 1.0.1a `5-UBER-STRICT`, it reproduced the committed UBER-STRICT byte for byte. The engine parses UBER-PLUS-STRICT and its stock to the same 547 blocks (281 enabled), with identical conditions.
+
+### Upstream check (2026-12-20)
+1.0.1a is still the newest NeverSink PoE2 release. Upstream has only one branch, `main`. Its head, `8188bc66` (2026-12-18), changes only `CHANGELOG.md`. That changelog announces **1.0.2** ("More tiering": Conquerors of Wraeclast currencies, more eco-tiered uniques and expedition currencies, base finetuning), but 1.0.2's filters are not published yet. All 7 stock files in `poe2/1.0/neversink/` have the same git blob SHAs as upstream `main`. When 1.0.2 lands, import its stock and regenerate all six files with the recipe above.
 
 ### 1.0.0a → 1.0.1a (2026-12-17)
 NeverSink 1.0.1a renames three currencies. `Crimson Copper`, `Crimson Leather` and `Crimson Silver` are gone, and `Sanguar Oil`, `Sanguar Resin` and `Sanguar Thread` appear (`Crimson Iron` stays). The release also adds weapon and trap bases, among them `Commander Sword`, `Dread Longsword`, `Parrying Dagger`, `Runic Shortsword`, `Simple Dagger`, `Lead Trap` and `Medallion Trap`. Every tier gains one active block. **Any filter still on 1.0.0a misses the renamed currencies.** That includes `POE2_1_0_fubgun-early` and `POE2_1_0_fubgun-endgame` (both `1.0.0a`). The fix for those is a fresh FilterBlade export, not a hand edit. With the 1.0.0a stock replaced, `npm run update` on a 1.0.0a export now reports `STOCK VERSION MISMATCH`. The 1.0.0a stock is in git history (`edc0ff5`).
