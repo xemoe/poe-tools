@@ -34,8 +34,10 @@ Alongside it, at the user's request, sit six stock tiers with custom sounds:
 `…_UBER-STRICT` and `…_UBER-PLUS-STRICT` (from stock `1-REGULAR` … `6-UBER-PLUS-STRICT`; no
 `0-SOFT`). Each has only its `PlayAlertSound` lines swapped in place for `CustomAlertSound`
 (ids 1–6 → the six numbered mp3s in the same folder). They are deployable but are **not** the
-deliverable, and no config or golden reads them. Re-import new stock → regenerate all six. Their mapping, diff check and regeneration
-recipe are in `docs/local-customizations-poe2.md`.
+deliverable, and no config or golden reads them. Re-import new stock → regenerate all six. As of
+2026-12-24 only `…_UBER-STRICT` and `…_UBER-PLUS-STRICT` are built from the 1.0.3 stock (the
+user asked for just those two); the other four are still 1.0.1a builds. Their mapping, diff
+check and regeneration recipe are in `docs/local-customizations-poe2.md`.
 
 ## Shared layout
 
