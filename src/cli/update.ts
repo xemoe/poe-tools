@@ -17,9 +17,9 @@
 // IT NEVER WRITES TO A .filter. Report only; deployment stays a human action.
 //
 // EACH SIDE GETS THE STOCK OF ITS OWN VERSION. Every `<game>/<patch>/neversink/`
-// folder holds one NeverSink release (poe2/0.5 = 0.10.3, poe2/1.0 = 1.0.1a). A
-// cross-version update (0.10.3 export -> 1.0.1a export) must diff the current
-// filter against 0.10.3 stock and the export against 1.0.1a stock -- one shared
+// folder holds one NeverSink release (poe2/0.5 = 0.10.3, poe2/1.0 = 1.0.3). A
+// cross-version update (0.10.3 export -> 1.0.3 export) must diff the current
+// filter against 0.10.3 stock and the export against 1.0.3 stock -- one shared
 // stock would bill every 1.0 rule to the user as a "customization". When no
 // stock of the filter's version exists, the tier match from the primary folder
 // is used and the report SAYS the versions differ; it never pretends they match.

@@ -1,4 +1,4 @@
-// Golden tests against the REAL NeverSink 1.0.1a stock tiers for PoE2 1.0 on
+// Golden tests against the REAL NeverSink 1.0.3 stock tiers for PoE2 1.0 on
 // disk (poe2/1.0/neversink/, byte-for-byte upstream). Every number was MEASURED
 // by running the engine over those exact files. They change only when that
 // folder is deliberately re-imported (a NeverSink re-release) -- and then every
@@ -26,19 +26,19 @@ const TIERS = [
 const tierText = (t: string): string =>
   readFileSync(join(ROOT, 'poe2', '1.0', 'neversink', `NeverSink's filter 2 - ${t}.filter`), 'utf8');
 
-describe('PoE2 1.0 -- NeverSink 1.0.1a stock tiers', () => {
-  it('all 7 tiers are PoE2, VERSION 1.0.1a, and declare their own TYPE', () => {
+describe('PoE2 1.0 -- NeverSink 1.0.3 stock tiers', () => {
+  it('all 7 tiers are PoE2, VERSION 1.0.3, and declare their own TYPE', () => {
     for (const t of TIERS) {
       const text = tierText(t);
       expect(detectGame(text)).toBe('poe2');
-      expect(headerField(text, 'VERSION')).toBe('1.0.1a');
+      expect(headerField(text, 'VERSION')).toBe('1.0.3');
       expect(normalizeTier(headerField(text, 'TYPE'))).toBe(t);
     }
   });
 
   // 1.0 adds item names and classes ("Tower Shields", "Traps", "One Hand
   // Swords", ...), not DSL keywords: the census is unchanged from 0.10.3.
-  it('EVERY line of every tier is understood -- the keyword census covers 1.0.1a', () => {
+  it('EVERY line of every tier is understood -- the keyword census covers 1.0.3', () => {
     const measured = TIERS.map((t) => {
       const r = parseFilter(tierText(t));
       const active = r.blocks.filter((b) => b.enabled);
@@ -52,13 +52,13 @@ describe('PoE2 1.0 -- NeverSink 1.0.1a stock tiers', () => {
       };
     });
     expect(measured).toEqual([
-      { t: '0-SOFT', unparsed: 0, blocks: 547, active: 482, ambiguous: 4, unevaluatable: 0 },
-      { t: '1-REGULAR', unparsed: 0, blocks: 547, active: 478, ambiguous: 4, unevaluatable: 0 },
-      { t: '2-SEMI-STRICT', unparsed: 0, blocks: 547, active: 473, ambiguous: 4, unevaluatable: 0 },
-      { t: '3-STRICT', unparsed: 0, blocks: 547, active: 454, ambiguous: 4, unevaluatable: 0 },
-      { t: '4-VERY-STRICT', unparsed: 0, blocks: 547, active: 403, ambiguous: 7, unevaluatable: 0 },
-      { t: '5-UBER-STRICT', unparsed: 0, blocks: 547, active: 319, ambiguous: 13, unevaluatable: 0 },
-      { t: '6-UBER-PLUS-STRICT', unparsed: 0, blocks: 547, active: 281, ambiguous: 14, unevaluatable: 0 },
+      { t: '0-SOFT', unparsed: 0, blocks: 547, active: 479, ambiguous: 4, unevaluatable: 0 },
+      { t: '1-REGULAR', unparsed: 0, blocks: 547, active: 475, ambiguous: 4, unevaluatable: 0 },
+      { t: '2-SEMI-STRICT', unparsed: 0, blocks: 547, active: 470, ambiguous: 4, unevaluatable: 0 },
+      { t: '3-STRICT', unparsed: 0, blocks: 547, active: 451, ambiguous: 4, unevaluatable: 0 },
+      { t: '4-VERY-STRICT', unparsed: 0, blocks: 547, active: 400, ambiguous: 7, unevaluatable: 0 },
+      { t: '5-UBER-STRICT', unparsed: 0, blocks: 547, active: 316, ambiguous: 13, unevaluatable: 0 },
+      { t: '6-UBER-PLUS-STRICT', unparsed: 0, blocks: 547, active: 278, ambiguous: 14, unevaluatable: 0 },
     ]);
   });
 
@@ -66,10 +66,10 @@ describe('PoE2 1.0 -- NeverSink 1.0.1a stock tiers', () => {
     const active = parseFilter(tierText('5-UBER-STRICT')).blocks.filter((b) => b.enabled);
     const count = (kw: string): number =>
       active.reduce((acc, b) => acc + b.actions.filter((a) => a.keyword === kw).length, 0);
-    expect(active.filter((b) => b.kind === 'Show').length).toBe(284);
+    expect(active.filter((b) => b.kind === 'Show').length).toBe(281);
     expect(active.filter((b) => b.kind === 'Hide').length).toBe(35);
     expect(count('Continue')).toBe(39);
-    expect(count('PlayAlertSound')).toBe(191);
+    expect(count('PlayAlertSound')).toBe(188);
     expect(count('CustomAlertSound')).toBe(0);
   });
 
@@ -77,10 +77,10 @@ describe('PoE2 1.0 -- NeverSink 1.0.1a stock tiers', () => {
     const { blocks } = parseFilter(tierText('5-UBER-STRICT'));
     const set = deriveItemSet([blocks]);
     expect(set.coverage).toEqual({
-      total: 1376,
-      singleCandidate: 435,
+      total: 1418,
+      singleCandidate: 441,
       multiCandidate: 228,
-      noCandidate: 713,
+      noCandidate: 749,
       patterns: 20,
       patternsUnexpanded: 6,
     });
@@ -89,9 +89,9 @@ describe('PoE2 1.0 -- NeverSink 1.0.1a stock tiers', () => {
     expect(r.buckets.onlyTheirsShows.length).toBe(0);
     expect(r.buckets.bothShowDiffer.length).toBe(0);
     expect(r.buckets.bothHideSoundDiffer.length).toBe(0);
-    expect(r.buckets.bothShowSame.length).toBe(691);
-    expect(r.buckets.bothHide.length).toBe(49);
-    expect(r.buckets.agreeVisibilityUnknown.length).toBe(636);
+    expect(r.buckets.bothShowSame.length).toBe(697);
+    expect(r.buckets.bothHide.length).toBe(51);
+    expect(r.buckets.agreeVisibilityUnknown.length).toBe(670);
     expect(r.buckets.uncertain.length).toBe(0);
     expect(r.boundExceededItems).toBe(0);
   });
@@ -101,11 +101,11 @@ describe('PoE2 1.0 -- NeverSink 1.0.1a stock tiers', () => {
     const very = parseFilter(tierText('4-VERY-STRICT')).blocks;
     const { items } = deriveItemSet([semi, very]);
     const r = compare(semi, very, items, DEFAULT_CONTEXT);
-    expect(r.totals.total).toBe(1428);
-    expect(r.buckets.onlyMineShows.length).toBe(31);
+    expect(r.totals.total).toBe(1459);
+    expect(r.buckets.onlyMineShows.length).toBe(32);
     expect(r.buckets.onlyTheirsShows.length).toBe(0);
     expect(r.buckets.bothShowDiffer.length).toBe(0);
-    expect(r.buckets.uncertain.length).toBe(230);
+    expect(r.buckets.uncertain.length).toBe(231);
     expect(r.boundExceededItems).toBe(0);
   });
 
@@ -118,9 +118,9 @@ describe('PoE2 1.0 -- NeverSink 1.0.1a stock tiers', () => {
     const uber = parseFilter(tierText('5-UBER-STRICT')).blocks;
     const { items } = deriveItemSet([cur, uber]);
     const r = compare(cur, uber, items, DEFAULT_CONTEXT);
-    expect(r.totals.total).toBe(1397);
+    expect(r.totals.total).toBe(1438);
     expect(r.boundExceededItems).toBe(0);
-    expect(r.buckets.onlyTheirsShows.length).toBe(171);
+    expect(r.buckets.onlyTheirsShows.length).toBe(169);
     expect(r.buckets.onlyMineShows.length).toBe(0);
   });
 });
@@ -131,12 +131,12 @@ describe('PoE2 1.0 -- the update CLI finds each release\'s own stock on disk', (
   it('loads the primary 0.5 stock first, then 1.0 -- 7 tiers each', () => {
     const byDir = (dir: string) => bases.filter((b) => b.dir === dir);
     expect(byDir(join('poe2', '0.5', 'neversink')).map((b) => b.version)).toEqual(Array(7).fill('0.10.3'));
-    expect(byDir(join('poe2', '1.0', 'neversink')).map((b) => b.version)).toEqual(Array(7).fill('1.0.1a'));
+    expect(byDir(join('poe2', '1.0', 'neversink')).map((b) => b.version)).toEqual(Array(7).fill('1.0.3'));
     expect(bases[0]?.dir).toBe(GAME_CONFIGS.poe2.stockDirRel);
   });
 
-  it('a 1.0.1a export resolves to 1.0 stock; the 0.10.3-based current filter to 0.5 stock', () => {
-    expect(findStock('5-UBER-STRICT', bases, '1.0.1a.2026.351.1')?.dir).toBe(join('poe2', '1.0', 'neversink'));
+  it('a 1.0.3 export resolves to 1.0 stock; the 0.10.3-based current filter to 0.5 stock', () => {
+    expect(findStock('5-UBER-STRICT', bases, '1.0.3.2026.357.1')?.dir).toBe(join('poe2', '1.0', 'neversink'));
     expect(findStock('5-UBER-STRICT', bases, headerField(realFilterText(), 'VERSION'))?.dir)
       .toBe(join('poe2', '0.5', 'neversink'));
   });
