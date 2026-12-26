@@ -23,8 +23,8 @@ One folder per game patch (`poe2/0.5/`, `poe1/3.29`, later ones alongside). Work
 newest; never edit an older one. The patch folders are **staging** — editing them has
 **zero** in-game effect until copied to the game folder above.
 
-**`poe2/1.0/` has no FilterBlade deliverable yet**: its `neversink/` holds NeverSink 1.0.3
-(PoE2 1.0) byte-for-byte (1.0.1a from 2026-12-17, 1.0.0a before). The PoE2 deliverable stays
+**`poe2/1.0/` has no FilterBlade deliverable yet**: its `neversink/` holds NeverSink 1.0.3b
+(PoE2 1.0) byte-for-byte (1.0.3 from 2026-12-24, 1.0.1a from 2026-12-17, 1.0.0a before). The PoE2 deliverable stays
 `poe2/0.5/POE2_0_0_5.filter` until the user's own FilterBlade 1.0 export is dropped in as
 `poe2/1.0/POE2_1_0.filter` (then move `GAME_CONFIGS.poe2` in `src/cli/update.ts` and the
 goldens' `REAL_FILTER_PATH` with it — `tests/cli/update-repo-layout.test.ts` fails until
@@ -34,7 +34,7 @@ Alongside it, at the user's request, sit six stock tiers with custom sounds:
 `…_UBER-STRICT` and `…_UBER-PLUS-STRICT` (from stock `1-REGULAR` … `6-UBER-PLUS-STRICT`; no
 `0-SOFT`). Each has only its `PlayAlertSound` lines swapped in place for `CustomAlertSound`
 (ids 1–6 → the six numbered mp3s in the same folder). They are deployable but are **not** the
-deliverable, and no config or golden reads them. All six are built from the 1.0.3 stock.
+deliverable, and no config or golden reads them. All six are built from the 1.0.3b stock.
 Re-import new stock → regenerate all six. Their mapping, diff check and regeneration recipe are
 in `docs/local-customizations-poe2.md`.
 
@@ -77,7 +77,7 @@ The user customizes on FilterBlade (per-game URLs above) and **re-downloads**. A
 - Prefer telling the user *what to change on FilterBlade* over silently patching the file, unless they ask for a local edit.
 - Neither file has a "do not edit" banner. Do not fabricate or quote one.
 - Preserve the `$type->` / `$tier->` / `!style` tags on any block you touch — FilterBlade's identity keys. The game ignores them; stripping them destroys round-tripping, diffing, and the update report.
-- `# VERSION:` in each file's header is NeverSink's filter version (`0.10.3.x` PoE2 0.5, `1.0.3` PoE2 1.0 stock, `8.20.0b` PoE1), **not** the game patch. `npm run update` uses it to pick each side's stock (see Tooling). It has nothing to do with the folder names `0.5`/`3.29`. Never hand-edit it to reconcile them.
+- `# VERSION:` in each file's header is NeverSink's filter version (`0.10.3.x` PoE2 0.5, `1.0.3b` PoE2 1.0 stock, `8.20.0b` PoE1), **not** the game patch. `npm run update` uses it to pick each side's stock (see Tooling). It has nothing to do with the folder names `0.5`/`3.29`. Never hand-edit it to reconcile them.
 - **`poe1/3.29/POE1_3_29.filter` is currently byte-identical to its stock tier.** The update report derives zero customizations from it — expected, not a bug. That ends the first time the user runs it through FilterBlade.
 
 ## Editing rules
