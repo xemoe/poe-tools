@@ -43,15 +43,16 @@ UnidentifiedItemTier  WaystoneTier  Width
 
 Do not assume a closed 10-keyword set.
 
-## PoE2 1.0 (NeverSink 1.0.0a → 1.0.1a → 1.0.3)
+## PoE2 1.0 (NeverSink 1.0.0a → 1.0.1a → 1.0.3 → 1.0.3b)
 
-The stock tiers in `poe2/1.0/neversink/` (1.0.3 since 2026-12-24, 1.0.1a from 2026-12-17, 1.0.0a before) use **no condition or action keyword that 0.10.3 did not already use** (all 7 tiers of every release parse with 0 unparsed lines). What changed is item data:
+The stock tiers in `poe2/1.0/neversink/` (1.0.3b since 2026-12-26, 1.0.3 from 2026-12-24, 1.0.1a from 2026-12-17, 1.0.0a before) use **no condition or action keyword that 0.10.3 did not already use** (all 7 tiers of every release parse with 0 unparsed lines). What changed is item data:
 
 - **`Class "Shields"` is gone.** 1.0 splits it into `"Crest Shields"`, `"Tower Shields"` and `"Targes"`. Any rule (or hand edit) gated on `Class == "Shields"` matches nothing in 1.0 — re-target it, on FilterBlade where possible.
 - New classes: `"One Hand Swords"`, `"Two Hand Swords"`, `"Daggers"`, `"Traps"`, `"Coin"`, `"Wombgifts"`, plus a `Xeno` tier list for new-league items.
 - **1.0.1a renames currencies:** `Crimson Copper` / `Crimson Leather` / `Crimson Silver` are gone and `Sanguar Oil` / `Sanguar Resin` / `Sanguar Thread` appear (`Crimson Iron` stays). A `BaseType ==` on an old name matches nothing — and note `"Crimson Amulet"` is an unrelated amulet base, so do not bulk-replace `Crimson`.
 - **1.0.3 adds names and re-tiers; it renames and removes nothing.** 31 new names: the PoE2 1.0.1 bases (e.g. `Shortsword`, `Bastard Sword`, `Greatbow`, `Tribal Bow`, `Winged Dagger`, `Chieftain Cuirass`), `Ancient Rune of Blades` / `of Extraction` / `of Mechanism`, `Essence of the Sanguar`, `Bloodbound Essence`, `Bat Idol`, and `Enriched Bloodstone Amulet` / `Enriched Crimson Amulet`. The 547 blocks and their tags are unchanged, but every tier has 3 fewer active blocks. For example, the `endgame->normalcraft->economy` groups are switched off, and `xenotiering` s/d and some essence/fragment tiers are switched on.
-- 547 blocks per tier (0.10.3: 511). Line numbers quoted elsewhere in this file are 0.10.3's (`POE2_0_0_5.filter`) — re-derive them for a 1.0 file.
+- **1.0.3b adds 10 names and drops one.** New: `Ancient` / `Faded` / `Weathered Crisis Fragment`, `Sevira's First` / `Second` / `Third Signet` (all six in `fragments->generic` tier s), and the uniques bases `Construct Hammer`, `Marching Mace`, `Studded Boots`, `Sturdy Crossbow`. `Sacred Bloom` is no longer named. **`Expedition Logbook` lost its own block:** `maplike->special` `logbookshigh` (`Class == "Expedition Logbook"`) is gone, and the logbook is now a `BaseType` in `fragments->generic` tier a, with the same style and sound. A hand edit keyed on `logbookshigh` has nothing to attach to. The sections are renumbered: Uniques `[[2800]]`, Splinters/Tablets/Fragments `[[2900]]`, Misc Map Like `[[3000]]`.
+- 546 blocks per tier in 1.0.3b (547 in 1.0.0a–1.0.3; 0.10.3: 511). Line numbers quoted elsewhere in this file are 0.10.3's (`POE2_0_0_5.filter`) — re-derive them for a 1.0 file.
 
 ## Operators and quoting — load-bearing
 
